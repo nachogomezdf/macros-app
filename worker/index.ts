@@ -8,7 +8,9 @@ import type { ApiErrorBody } from "../shared/api";
 import { ApiError } from "./lib/errors";
 import { requireUser, withDb } from "./lib/session";
 import { decideSite, hasSessionCookie, isNavigationRequest } from "./lib/site";
+import { appPasswordRoutes } from "./routes/app-passwords";
 import { authRoutes } from "./routes/auth";
+import { handleMcpBody } from "./mcp/server";
 import { foodRoutes } from "./routes/foods";
 import { exportRoutes, labelRoutes, offRoutes, pushRoutes } from "./routes/integrations";
 import { dayRoutes, entryRoutes } from "./routes/log";
@@ -39,6 +41,8 @@ const protectedPrefixes = [
   "/off",
   "/push",
   "/export",
+  "/app-passwords",
+  "/mcp",
 ];
 for (const prefix of protectedPrefixes) {
   app.use(prefix, requireUser);
@@ -56,6 +60,28 @@ app.route("/label", labelRoutes);
 app.route("/off", offRoutes);
 app.route("/push", pushRoutes);
 app.route("/export", exportRoutes);
+app.route("/app-passwords", appPasswordRoutes);
+
+// MCP para Claude Desktop y otros clientes (autenticado con contraseña de aplicación).
+app.get("/mcp", (c) => c.json({ error: { code: "method_not_allowed", message: "Usá POST (MCP Streamable HTTP)" } }, 405, { allow: "POST" }));
+app.post("/mcp", async (c) => {
+  let body: unknown;
+  try {
+    body = await c.req.json();
+  } catch {
+    return c.json({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "JSON inválido" } }, 400);
+  }
+  const authorization = c.req.header("authorization") ?? "";
+  const result = await handleMcpBody(body, async (method, path, payload) => {
+    const headers: Record<string, string> = { authorization, "x-lang": c.req.header("x-lang") ?? "es" };
+    if (payload !== undefined) headers["content-type"] = "application/json";
+    const res = await app.request(`/api${path}`, { method, headers, body: payload === undefined ? undefined : JSON.stringify(payload) }, c.env, c.executionCtx);
+    const text = await res.text();
+    return { status: res.status, data: text ? JSON.parse(text) : undefined };
+  });
+  if (result === null) return c.body(null, 202);
+  return c.json(result);
+});
 
 app.notFound((c) => c.json<ApiErrorBody>({ error: { code: "not_found", message: pick(L("Ruta inexistente", "Route not found"), requestLang(c)) } }, 404));
 

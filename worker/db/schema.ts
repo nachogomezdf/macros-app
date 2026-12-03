@@ -57,6 +57,27 @@ export const sessions = sqliteTable(
   (t) => [index("sessions_user_idx").on(t.userId)],
 );
 
+/**
+ * Contraseñas de aplicación: dan acceso a la API sin cookie (p. ej. el MCP para
+ * Claude Desktop). Solo se guarda el SHA-256; el valor se muestra una única vez.
+ */
+export const appPasswords = sqliteTable(
+  "app_passwords",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    tokenHash: text("token_hash").notNull().unique(),
+    /** Últimos 4 caracteres, para reconocerla en la lista. */
+    hint: text("hint").notNull(),
+    lastUsedAt: integer("last_used_at"),
+    createdAt: integer("created_at").notNull(),
+  },
+  (t) => [index("app_passwords_user_idx").on(t.userId)],
+);
+
 /** Intentos fallidos de login por email (freno a la fuerza bruta). */
 export const loginAttempts = sqliteTable("login_attempts", {
   key: text("key").primaryKey(),

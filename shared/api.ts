@@ -381,4 +381,24 @@ export interface RangeResponse {
   days: DayTotalsDTO[];
 }
 
+// ---------------------------------------------------------------------------
+// Contraseñas de aplicación (MCP)
+// ---------------------------------------------------------------------------
+
+export const appPasswordCreateSchema = z.object({ name: z.string().trim().min(1).max(60) });
+
+export interface AppPasswordDTO {
+  id: string;
+  name: string;
+  /** Últimos 4 caracteres. */
+  hint: string;
+  lastUsedAt: number | null;
+  createdAt: number;
+}
+
+/** Respuesta al crear: la contraseña en claro, que no se vuelve a mostrar. */
+export interface AppPasswordCreated extends AppPasswordDTO {
+  password: string;
+}
+
 export type { FoodDraft } from "./food-draft";

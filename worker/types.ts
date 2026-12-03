@@ -6,5 +6,7 @@ export interface AppEnv {
   Variables: {
     db: Database;
     userId: string;
+    /** Cómo se autenticó: cookie de sesión o contraseña de aplicación. */
+    authVia: "session" | "app_password";
   };
 }

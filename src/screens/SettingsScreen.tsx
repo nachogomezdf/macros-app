@@ -18,6 +18,7 @@ import { ScreenHeader, ScreenTitle } from "../components/ScreenHeader";
 import { Sheet } from "../components/Sheet";
 import { useToast } from "../components/Toast";
 import { Button, Card, EmptyState, Field, IconTile, SearchField, Segmented, Spinner, Toggle } from "../components/ui";
+import { AppPasswords } from "../features/AppPasswords";
 import { FoodEditorSheet, Notice } from "../features/FoodEditor";
 import type { AiProvider } from "../../shared/api";
 import { setOwnAiKey, useOwnAiKey } from "../lib/aiKey";
@@ -189,6 +190,10 @@ export function SettingsScreen() {
 
         <Section title={tr("Lectura de etiquetas", "Label reading")}>
           <AiKeySettings />
+        </Section>
+
+        <Section title={tr("Conectar con Claude (MCP)", "Connect to Claude (MCP)")}>
+          <AppPasswords />
         </Section>
 
         <Section title={tr("Datos", "Data")}>
