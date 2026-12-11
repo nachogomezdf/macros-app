@@ -153,7 +153,7 @@ export const exportRoutes = new Hono<AppEnv>().get("/", async (c) => {
     .select({ email: schema.users.email, name: schema.users.name, createdAt: schema.users.createdAt })
     .from(schema.users)
     .where(eq(schema.users.id, userId));
-  const [settings, goalProfiles, goalHistory, foods, entries, templates, templateItems, weights, checks] = await Promise.all([
+  const [settings, goalProfiles, goalHistory, foods, entries, templates, templateItems, weights, checks, measurements, exercises, lifts, photos] = await Promise.all([
     db.select().from(schema.userSettings).where(eq(schema.userSettings.userId, userId)),
     db.select().from(schema.goalProfiles).where(eq(schema.goalProfiles.userId, userId)),
     db.select().from(schema.goalHistory).where(eq(schema.goalHistory.userId, userId)),
@@ -163,6 +163,11 @@ export const exportRoutes = new Hono<AppEnv>().get("/", async (c) => {
     db.select().from(schema.mealTemplateItems).where(eq(schema.mealTemplateItems.userId, userId)),
     db.select().from(schema.weightEntries).where(eq(schema.weightEntries.userId, userId)),
     db.select().from(schema.dailyChecks).where(eq(schema.dailyChecks.userId, userId)),
+    db.select().from(schema.measurements).where(eq(schema.measurements.userId, userId)),
+    db.select().from(schema.exercises).where(eq(schema.exercises.userId, userId)),
+    db.select().from(schema.lifts).where(eq(schema.lifts.userId, userId)),
+    // Solo los datos de cada foto: los archivos quedan en el almacenamiento privado.
+    db.select({ id: schema.progressPhotos.id, date: schema.progressPhotos.date, pose: schema.progressPhotos.pose, weightKg: schema.progressPhotos.weightKg }).from(schema.progressPhotos).where(eq(schema.progressPhotos.userId, userId)),
   ]);
   const date = new Date().toISOString().slice(0, 10);
   c.header("Content-Disposition", `attachment; filename="macros-${date}.json"`);
@@ -178,5 +183,9 @@ export const exportRoutes = new Hono<AppEnv>().get("/", async (c) => {
     templateItems,
     weights,
     checks,
+    measurements,
+    exercises,
+    lifts,
+    photos,
   });
 });

@@ -3,10 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Macros — comidas, macros y peso</title>
-<meta name="description" content="App para registrar comidas, macros y peso desde el teléfono. Pago único de USD 8,79, sin suscripción. Código abierto.">
-<meta property="og:title" content="Macros — comidas, macros y peso">
-<meta property="og:description" content="App para registrar comidas, macros y peso. Pago único, sin suscripción.">
+<title>Macros — comidas, macros y progreso</title>
+<meta name="description" content="App para registrar comidas, macros y progreso (peso, cintura, fuerza y fotos) desde el teléfono. Pago único de USD 8,79, sin suscripción. Código abierto.">
+<meta property="og:title" content="Macros — comidas, macros y progreso">
+<meta property="og:description" content="App para registrar comidas, macros y progreso. Pago único, sin suscripción.">
 <meta property="og:image" content="https://macrosapp.site/landing/img/comidas-oscuro.jpg">
 <meta name="theme-color" content="#f1f2ec" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#08090a" media="(prefers-color-scheme: dark)">
@@ -116,7 +116,7 @@
     <div class="hero">
       <div class="eyebrow">Pago único · sin suscripción</div>
       <h1>Registrá una comida en un toque.</h1>
-      <p class="lead">Macros es una app para llevar calorías, macros y peso desde el teléfono. Se instala desde el navegador, sin tienda de apps, y se paga una sola vez.</p>
+      <p class="lead">Macros es una app para llevar calorías, macros y tu progreso (peso, cintura, fuerza y fotos) desde el teléfono. Se instala desde el navegador, sin tienda de apps, y se paga una sola vez.</p>
       <div class="cta">
         <a class="btn primary" href="/crear?lang=es">Crear cuenta · USD 8,79</a>
         <a class="btn ghost" href="/entrar?lang=es">Ya tengo cuenta</a>
@@ -126,7 +126,7 @@
       <div class="phones">
         <div class="phone side"><img src="/landing/img/resumen.jpg" width="860" height="1864" loading="lazy" alt="Pantalla de resumen: anillo con 538 kcal restantes y barras de proteína, grasa y carbohidratos."></div>
         <div class="phone main"><img src="/landing/img/comidas-oscuro.jpg" width="860" height="1864" alt="Pantalla de comidas en modo oscuro: calorías restantes, macros del día y lo cargado en desayuno y almuerzo."></div>
-        <div class="phone side"><img src="/landing/img/peso.jpg" width="860" height="1864" loading="lazy" alt="Pantalla de peso: último pesaje, media semanal, gráfico de tendencia y mantenimiento real estimado."></div>
+        <div class="phone side"><img src="/landing/img/peso.jpg" width="800" height="1733" loading="lazy" alt="Pantalla de progreso: último pesaje, media semanal, cintura con su variación, lectura rápida («Perdiendo grasa») y gráfico de tendencia."></div>
       </div>
     </div>
 
@@ -157,12 +157,27 @@
         <div class="card">
           <div class="dot"><svg viewBox="0 0 24 24"><path d="M4 18l5-6 4 3 7-9"/></svg></div>
           <h3>Peso y mantenimiento real</h3>
-          <p>Media semanal contra la anterior, gráfico de tendencia y una estimación de cuántas calorías gastás de verdad, calculada con tus datos.</p>
+          <p>Media semanal contra la anterior, gráfico de tendencia y una estimación de cuántas calorías gastás de verdad. Solo cuentan los pesajes en ayunas: los de después de comer o entrenar se guardan pero quedan afuera de la media.</p>
+        </div>
+        <div class="card">
+          <div class="dot"><svg viewBox="0 0 24 24"><path d="M3 17L17 3l4 4L7 21z"/><path d="M7 13l2 2M10 10l2 2M13 7l2 2"/></svg></div>
+          <h3>Cintura y lectura rápida</h3>
+          <p>Medís la cintura una vez por semana, con un aviso suave el día que elijas, y la app la cruza con la media de peso: ¿perdiendo grasa, agua o músculo? Pecho, brazo, muslo, cadera y cuello van en «Más medidas».</p>
+        </div>
+        <div class="card">
+          <div class="dot"><svg viewBox="0 0 24 24"><path d="M6 7v10M18 7v10M3 10v4M21 10v4M6 12h12"/></svg></div>
+          <h3>Fuerza</h3>
+          <p>Cargás la mejor serie de cada ejercicio clave y ves el 1RM estimado y cómo viene contra hace cuatro semanas: así comprobás que no perdés fuerza mientras bajás de peso.</p>
+        </div>
+        <div class="card">
+          <div class="dot"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3"/><circle cx="9" cy="10" r="1.6"/><path d="M21 16l-5-5-8 8"/></svg></div>
+          <h3>Fotos de progreso</h3>
+          <p>Frente, perfil y espalda con una silueta de guía para repetir el encuadre, y un comparador de dos fechas. Se guardan en un espacio privado: solo se ven con tu sesión.</p>
         </div>
         <div class="card">
           <div class="dot"><svg viewBox="0 0 24 24"><path d="M12 4v11M8 11l4 4 4-4M5 20h14"/></svg></div>
           <h3>Tus datos son tuyos</h3>
-          <p>Exportás todo en JSON cuando quieras. Sin anuncios ni venta de datos. Y si preferís tener el control total, el código es abierto para correrla en tu propia cuenta.</p>
+          <p>Exportás tus datos en JSON cuando quieras y borrás las fotos cuando quieras. Sin anuncios ni venta de datos. Y si preferís tener el control total, el código es abierto para correrla en tu propia cuenta.</p>
         </div>
       </div>
     </section>
@@ -175,7 +190,8 @@
         <li><b>API</b><span>Hono sobre Cloudflare Workers, validada con Zod</span></li>
         <li><b>Datos</b><span>D1 (SQLite) con Drizzle y migraciones</span></li>
         <li><b>Instalable</b><span>Service worker propio, copia local para abrir rápido</span></li>
-        <li><b>Recordatorios</b><span>Web Push con un cron cada 15 minutos</span></li>
+        <li><b>Recordatorios</b><span>Web Push con un cron cada 5 minutos</span></li>
+        <li><b>Fotos</b><span>Cloudflare R2 privado, servidas solo con sesión iniciada</span></li>
         <li><b>IA</b><span>API de Claude en el servidor para leer etiquetas</span></li>
         <li><b>Idiomas</b><span>Español e inglés, también en los errores del servidor</span></li>
         <li><b>Calidad</b><span>TypeScript estricto y tests con Vitest</span></li>

@@ -3,10 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Macros — meals, macros and weight</title>
-<meta name="description" content="An app to log meals, macros and body weight from your phone. One-time payment of US$8.79, no subscription. Open source.">
-<meta property="og:title" content="Macros — meals, macros and weight">
-<meta property="og:description" content="An app to log meals, macros and weight. Pay once, no subscription.">
+<title>Macros — meals, macros and progress</title>
+<meta name="description" content="An app to log meals, macros and progress (weight, waist, strength and photos) from your phone. One-time payment of US$8.79, no subscription. Open source.">
+<meta property="og:title" content="Macros — meals, macros and progress">
+<meta property="og:description" content="An app to log meals, macros and progress. Pay once, no subscription.">
 <meta property="og:image" content="https://macrosapp.site/landing/img/en-meals-dark.jpg">
 <meta name="theme-color" content="#f1f2ec" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#08090a" media="(prefers-color-scheme: dark)">
@@ -116,7 +116,7 @@
     <div class="hero">
       <div class="eyebrow">Pay once · no subscription</div>
       <h1>Log a meal in one tap.</h1>
-      <p class="lead">Macros is an app for tracking calories, macros and body weight from your phone. It installs from the browser, no app store needed, and you pay for it once.</p>
+      <p class="lead">Macros is an app for tracking calories, macros and your progress (weight, waist, strength and photos) from your phone. It installs from the browser, no app store needed, and you pay for it once.</p>
       <div class="cta">
         <a class="btn primary" href="/crear?lang=en">Create account · US$8.79</a>
         <a class="btn ghost" href="/entrar?lang=en">I already have an account</a>
@@ -126,7 +126,7 @@
       <div class="phones">
         <div class="phone side"><img src="/landing/img/en-summary.jpg" width="860" height="1864" loading="lazy" alt="Summary screen: a ring with the calories left for the day and bars for protein, fat and carbs."></div>
         <div class="phone main"><img src="/landing/img/en-meals-dark.jpg" width="860" height="1864" alt="Meals screen in dark mode: calories left, the day's macros and what was logged for breakfast and lunch."></div>
-        <div class="phone side"><img src="/landing/img/en-weight.jpg" width="860" height="1864" loading="lazy" alt="Weight screen: latest weigh-in, weekly average, trend chart and weekly history."></div>
+        <div class="phone side"><img src="/landing/img/en-weight.jpg" width="800" height="1733" loading="lazy" alt="Progress screen: latest weigh-in, weekly average, waist with its change, a quick reading (“Losing fat”) and a trend chart."></div>
       </div>
     </div>
 
@@ -157,12 +157,27 @@
         <div class="card">
           <div class="dot"><svg viewBox="0 0 24 24"><path d="M4 18l5-6 4 3 7-9"/></svg></div>
           <h3>Weight and real maintenance</h3>
-          <p>Weekly average against the previous week, a trend chart, and an estimate of how many calories you actually burn, calculated from your own data.</p>
+          <p>Weekly average against the previous week, a trend chart and an estimate of how many calories you really burn. Only fasted weigh-ins count: the ones after eating or training are saved but left out of the average.</p>
+        </div>
+        <div class="card">
+          <div class="dot"><svg viewBox="0 0 24 24"><path d="M3 17L17 3l4 4L7 21z"/><path d="M7 13l2 2M10 10l2 2M13 7l2 2"/></svg></div>
+          <h3>Waist and quick reading</h3>
+          <p>Measure your waist once a week, with a gentle reminder on the day you choose, and the app crosses it with your weight average: losing fat, water or muscle? Chest, arm, thigh, hips and neck live under “More measurements”.</p>
+        </div>
+        <div class="card">
+          <div class="dot"><svg viewBox="0 0 24 24"><path d="M6 7v10M18 7v10M3 10v4M21 10v4M6 12h12"/></svg></div>
+          <h3>Strength</h3>
+          <p>Log the best set of each key lift and see the estimated 1RM and how it compares with four weeks ago, so you can tell you’re not losing strength while you lose weight.</p>
+        </div>
+        <div class="card">
+          <div class="dot"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3"/><circle cx="9" cy="10" r="1.6"/><path d="M21 16l-5-5-8 8"/></svg></div>
+          <h3>Progress photos</h3>
+          <p>Front, side and back with a guide silhouette to repeat the framing, plus a two-date comparison. They’re stored privately: only visible when you’re signed in.</p>
         </div>
         <div class="card">
           <div class="dot"><svg viewBox="0 0 24 24"><path d="M12 4v11M8 11l4 4 4-4M5 20h14"/></svg></div>
           <h3>Your data is yours</h3>
-          <p>Export everything as JSON whenever you like. No ads, no selling your data. And if you want full control, the code is open so you can run it on your own account.</p>
+          <p>Export your data as JSON whenever you like, and delete your photos any time. No ads, no selling your data. And if you want full control, the code is open so you can run it on your own account.</p>
         </div>
       </div>
     </section>
@@ -175,7 +190,8 @@
         <li><b>API</b><span>Hono on Cloudflare Workers, validated with Zod</span></li>
         <li><b>Data</b><span>D1 (SQLite) with Drizzle and migrations</span></li>
         <li><b>Installable</b><span>Custom service worker, local copy for instant opening</span></li>
-        <li><b>Reminders</b><span>Web Push with a cron every 15 minutes</span></li>
+        <li><b>Reminders</b><span>Web Push with a cron every 5 minutes</span></li>
+        <li><b>Photos</b><span>Private Cloudflare R2, served only to signed-in users</span></li>
         <li><b>AI</b><span>Claude API on the server to read labels</span></li>
         <li><b>Languages</b><span>English and Spanish, including server error messages</span></li>
         <li><b>Quality</b><span>Strict TypeScript and tests with Vitest</span></li>
