@@ -144,7 +144,7 @@ function ExerciseRow({
     <li className="flex items-center">
       <button type="button" onClick={onOpen} className="flex min-h-[4.5rem] min-w-0 flex-1 items-center gap-3 py-3 pr-2 pl-4 text-left active:bg-raised/60">
         <span className="min-w-0 flex-1">
-          <span className="block truncate font-semibold">{exercise.name}</span>
+          <span className="block leading-snug font-semibold">{exercise.name}</span>
           {s ? (
             <span className="block truncate text-sm text-ink-2 tabular">
               {kg1(s.latest.weightKg)} kg × {s.latest.reps}

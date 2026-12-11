@@ -404,10 +404,10 @@ function SetRow({
   }
 
   const header = (
-    <span className="flex items-baseline gap-1.5 text-sm">
+    <span className="flex flex-wrap items-baseline gap-x-1.5 text-sm">
       <span className="font-bold">{planned.role === "drop" ? "+ DROP SET" : tr(`Serie ${planned.setIndex + 1}`, `Set ${planned.setIndex + 1}`)}</span>
       {role && planned.role !== "drop" && <span className="text-[11px] font-bold tracking-wide text-accent-text">{role}</span>}
-      {target && <span className="truncate text-xs text-ink-2">{target}</span>}
+      {target && <span className="text-xs text-ink-2">{target}</span>}
     </span>
   );
 

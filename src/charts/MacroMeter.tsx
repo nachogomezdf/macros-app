@@ -76,8 +76,8 @@ export function MacroMeter({
 
   if (compact) {
     return (
-      <div className="min-w-0 rounded-2xl bg-raised/70 px-3 py-2.5">
-        <span className="flex items-center gap-1.5 text-[11px] font-bold tracking-wide text-ink-2 uppercase">
+      <div className="min-w-0 rounded-2xl bg-raised/70 px-2.5 py-2.5 min-[400px]:px-3">
+        <span className="flex min-w-0 items-center gap-1 text-[11px] font-bold tracking-normal text-ink-2 uppercase min-[400px]:gap-1.5 min-[400px]:tracking-wide">
           <MacroDot macro={macro} className="size-2" />
           <span className="truncate">{macroLabel(macro)}</span>
         </span>

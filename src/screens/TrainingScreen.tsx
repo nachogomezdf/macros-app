@@ -301,7 +301,7 @@ function ExercisePreview({ exercise, state, week, done }: { exercise: PlanExerci
     <li className={`flex items-center gap-3 px-5 py-2.5 ${done ? "opacity-55" : ""}`}>
       <span className="size-2.5 shrink-0 rounded-full" style={{ background: groupColor((id && state.groups[id]) || exercise.muscleGroup) }} aria-hidden />
       <span className="min-w-0 flex-1">
-        <span className="block truncate font-semibold">
+        <span className="block leading-snug font-semibold">
           {exercise.name}
           {exercise.optional && <span className="ml-1.5 text-xs font-bold text-accent-text">{tr("opcional", "optional")}</span>}
         </span>
@@ -593,7 +593,7 @@ function StartBlockSheet({ state, open, onClose }: { state: TrainingState; open:
                   aria-label={tr("Fecha guía", "Target date")}
                   value={edits[s.seq] || s.plannedDate}
                   onChange={(e) => setEdits((m) => ({ ...m, [s.seq]: e.target.value }))}
-                  className="h-10 rounded-xl bg-surface px-2 text-sm tabular-nums outline-none"
+                  className="h-10 w-36 shrink-0 rounded-xl bg-surface px-2 text-base tabular-nums outline-none"
                 />
               </li>
             ))}

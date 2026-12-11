@@ -207,6 +207,13 @@
     background: var(--bg);
     color: var(--ink);
   }
+  /* Nada puede correr la página de costado: Safari en iPhone deja panear lo que sobresale
+     (incluso elementos fijos como la luz de fondo). clip no crea contenedor de scroll, así
+     que los encabezados sticky siguen funcionando. */
+  html,
+  body {
+    overflow-x: clip;
+  }
   body {
     font-family: var(--font-sans);
     -webkit-tap-highlight-color: transparent;

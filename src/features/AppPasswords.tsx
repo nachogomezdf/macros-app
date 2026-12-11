@@ -100,7 +100,7 @@ export function AppPasswords() {
         </div>
       ) : (
         <div className="flex items-end gap-2">
-          <Field label={tr("Nombre", "Name")} value={name} maxLength={60} onChange={(e) => setName(e.target.value)} className="flex-1" />
+          <Field label={tr("Nombre", "Name")} value={name} maxLength={60} onChange={(e) => setName(e.target.value)} className="min-w-0 flex-1" />
           <Button onClick={() => create.mutate()} loading={create.isPending} disabled={!name.trim()}>
             {tr("Crear", "Create")}
           </Button>
