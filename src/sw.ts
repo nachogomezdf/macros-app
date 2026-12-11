@@ -114,6 +114,13 @@ self.addEventListener("push", (event) => {
           tag: "weigh-reminder",
           data: { url: "/peso?registrar=1" },
         });
+      } else if (notice.kind === "measure") {
+        await self.registration.showNotification(en ? "Time to measure yourself" : "Hora de medirte", {
+          ...common,
+          body: en ? "Waist (and your progress photos) for the week." : "Cintura (y las fotos de progreso) de la semana.",
+          tag: "measure-reminder",
+          data: { url: "/peso?registrar=cintura" },
+        });
       } else if (notice.kind === "test") {
         await self.registration.showNotification(en ? "Notifications are on" : "Las notificaciones funcionan", {
           ...common,

@@ -33,6 +33,8 @@ export const toSettings = (s: SettingsRow): SettingsDTO => ({
   reminderEnabled: s.reminderEnabled,
   reminderTime: s.reminderTime,
   creatineReminder: s.creatineReminder,
+  measureReminder: s.measureReminder,
+  measureReminderDay: s.measureReminderDay,
   language: s.language,
 });
 
@@ -110,4 +112,5 @@ export const toWeight = (w: WeightRow): WeightDTO => ({
   date: w.date,
   weightKg: w.weightKg,
   note: w.note,
+  fasted: w.fasted,
 });

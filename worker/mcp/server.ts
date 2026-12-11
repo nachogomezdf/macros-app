@@ -4,8 +4,22 @@
 
 import { z } from "zod";
 import { MEALS } from "../../shared/nutrition";
-import { dateInTimeZone, isISODate, startOfWeek } from "../../shared/dates";
-import type { ApiErrorBody, DayResponse, EntryDTO, FoodDTO, MeResponse } from "../../shared/api";
+import { addDays, dateInTimeZone, isISODate, startOfWeek } from "../../shared/dates";
+import type {
+  ApiErrorBody,
+  DayResponse,
+  EntryDTO,
+  ExerciseDTO,
+  FoodDTO,
+  LiftDTO,
+  MeasurementDTO,
+  MeResponse,
+  PhotosResponse,
+  RangeResponse,
+  WeightDTO,
+} from "../../shared/api";
+import { buildProgressSummary, MEASURE_TYPES, weeklyBestLifts, weeklyMeasures } from "../../shared/progress";
+import { average, isFasted } from "../../shared/weight";
 
 export const MCP_PROTOCOL_VERSION = "2025-06-18";
 const SUPPORTED_VERSIONS = ["2025-06-18", "2025-03-26", "2024-11-05"];
@@ -63,6 +77,12 @@ const normalize = (s: string) =>
     .normalize("NFD")
     .replace(/\p{Diacritic}/gu, "")
     .toLowerCase();
+
+/** Ejercicio por nombre: exacto, o que contenga lo escrito (sin tildes ni mayúsculas). */
+function findExercise(exercises: ExerciseDTO[], query: string): ExerciseDTO | null {
+  const q = normalize(query.trim());
+  return exercises.find((e) => normalize(e.name) === q) ?? exercises.find((e) => normalize(e.name).includes(q)) ?? null;
+}
 
 export const TOOLS: Record<string, Tool> = {
   get_profile: tool({
@@ -235,33 +255,46 @@ export const TOOLS: Record<string, Tool> = {
   }),
 
   get_weights: tool({
-    description: "Pesajes diarios (kg) entre dos fechas (opcionales) y la media de cada semana.",
+    description:
+      "Pesajes diarios (kg) entre dos fechas (opcionales) y la media de cada semana. La media semanal usa solo los pesajes en ayunas (fasted: true); los demás (post entreno, después de comer) se listan pero quedan afuera de la media.",
     input: z.object({ from: date.optional(), to: date.optional() }),
     readOnly: true,
     run: async ({ from, to }, api) => {
-      const [rows, me] = await Promise.all([
-        api.req<{ date: string; weightKg: number; note: string | null }[]>("GET", "/weights"),
-        api.profile(),
-      ]);
-      const daily = rows.filter((w) => (!from || w.date >= from) && (!to || w.date <= to)).map(({ date, weightKg, note }) => ({ date, weightKg, note }));
-      const weeks = new Map<string, number[]>();
+      const [rows, me] = await Promise.all([api.req<WeightDTO[]>("GET", "/weights"), api.profile()]);
+      const daily = rows
+        .filter((w) => (!from || w.date >= from) && (!to || w.date <= to))
+        .map(({ date, weightKg, note, fasted }) => ({ date, weightKg, note, fasted }));
+      const weeks = new Map<string, { fasted: number[]; excluded: number }>();
       for (const w of daily) {
         const k = startOfWeek(w.date, me.settings.weekStartsOn);
-        weeks.set(k, [...(weeks.get(k) ?? []), w.weightKg]);
+        const week = weeks.get(k) ?? { fasted: [], excluded: 0 };
+        if (isFasted(w)) week.fasted.push(w.weightKg);
+        else week.excluded += 1;
+        weeks.set(k, week);
       }
-      const weekly = [...weeks].map(([weekStart, v]) => ({
-        weekStart,
-        averageKg: Math.round((v.reduce((a, b) => a + b, 0) / v.length) * 100) / 100,
-        weighIns: v.length,
-      }));
+      const weekly = [...weeks]
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([weekStart, v]) => ({
+          weekStart,
+          averageKg: v.fasted.length ? Math.round(average(v.fasted)! * 100) / 100 : null,
+          weighIns: v.fasted.length,
+          excludedWeighIns: v.excluded,
+        }));
       return { daily, weekly };
     },
   }),
 
   log_weight: tool({
-    description: "Registra el peso de un día en kg (reemplaza el de ese día si ya había).",
-    input: z.object({ weightKg: z.number().min(20).max(400), note: z.string().max(80).optional(), date: date.optional() }),
-    run: async ({ weightKg, note, date }, api) => api.req("PUT", `/weights/${await api.day(date)}`, { weightKg, note: note ?? null }),
+    description:
+      "Registra el peso de un día en kg (reemplaza el de ese día si ya había). fasted (por defecto true): poné false si no fue en ayunas (post entreno, después de comer): queda registrado pero fuera de la media semanal.",
+    input: z.object({
+      weightKg: z.number().min(20).max(400),
+      note: z.string().max(80).optional(),
+      fasted: z.boolean().default(true),
+      date: date.optional(),
+    }),
+    run: async ({ weightKg, note, fasted, date }, api) =>
+      api.req("PUT", `/weights/${await api.day(date)}`, { weightKg, note: note ?? null, fasted }),
   }),
 
   delete_weight: tool({
@@ -270,6 +303,139 @@ export const TOOLS: Record<string, Tool> = {
     run: async ({ date }, api) => {
       await api.req("DELETE", `/weights/${date}`);
       return { deleted: date };
+    },
+  }),
+
+  get_measurements: tool({
+    description:
+      "Medidas corporales en cm (cintura y opcionales: pecho, brazo, muslo, cadera, cuello) entre dos fechas (por defecto, los últimos 90 días), más la última medida de cada semana y su diferencia con la semana anterior.",
+    input: z.object({
+      from: date.optional(),
+      to: date.optional(),
+      types: z.array(z.enum(MEASURE_TYPES)).min(1).optional().describe("Por defecto, todas."),
+    }),
+    readOnly: true,
+    run: async ({ from, to, types }, api) => {
+      const [all, me] = await Promise.all([api.req<MeasurementDTO[]>("GET", "/measurements"), api.profile()]);
+      const end = to ?? (await api.day());
+      const start = from ?? addDays(end, -90);
+      const wanted = (m: { type: string }) => !types || (types as string[]).includes(m.type);
+      return {
+        daily: all
+          .filter((m) => wanted(m) && m.date >= start && m.date <= end)
+          .map(({ date, type, valueCm, note }) => ({ date, type, valueCm, note })),
+        // El cambio se calcula con todo el historial: la primera semana del rango también tiene diferencia.
+        weekly: weeklyMeasures(all, me.settings.weekStartsOn)
+          .filter((w) => wanted(w) && w.weekStart >= startOfWeek(start, me.settings.weekStartsOn) && w.weekStart <= end)
+          .map(({ weekStart, type, lastCm, changeCm }) => ({ weekStart, type, lastCm, changeCm })),
+      };
+    },
+  }),
+
+  log_measurement: tool({
+    description:
+      "Registra una medida corporal en cm (reemplaza la del mismo tipo y día). type: waist (cintura, por defecto), chest, arm, thigh, hips o neck.",
+    input: z.object({
+      valueCm: z.number().min(10).max(300),
+      type: z.enum(MEASURE_TYPES).default("waist"),
+      note: z.string().max(80).optional(),
+      date: date.optional(),
+    }),
+    run: async ({ valueCm, type, note, date }, api) =>
+      api.req("PUT", `/measurements/${await api.day(date)}/${type}`, { valueCm, note: note ?? null }),
+  }),
+
+  get_lifts: tool({
+    description:
+      "Mejores series de fuerza entre dos fechas (por defecto, los últimos 90 días), con el 1RM estimado (Epley, a 0,5 kg), y la mejor serie de cada semana por ejercicio. 'exercise' filtra por nombre (opcional).",
+    input: z.object({ from: date.optional(), to: date.optional(), exercise: z.string().max(60).optional() }),
+    readOnly: true,
+    run: async ({ from, to, exercise }, api) => {
+      const [lifts, exercises, me] = await Promise.all([
+        api.req<LiftDTO[]>("GET", "/lifts"),
+        api.req<ExerciseDTO[]>("GET", "/exercises"),
+        api.profile(),
+      ]);
+      const names = new Map(exercises.map((e) => [e.id, e.name]));
+      const only = exercise ? findExercise(exercises, exercise) : null;
+      const end = to ?? (await api.day());
+      const start = from ?? addDays(end, -90);
+      const inRange = lifts.filter((l) => l.date >= start && l.date <= end && (!only || l.exerciseId === only.id));
+      return {
+        lifts: inRange.map((l) => ({
+          date: l.date,
+          exercise: names.get(l.exerciseId) ?? "?",
+          weightKg: l.weightKg,
+          reps: l.reps,
+          rir: l.rir,
+          e1rmKg: l.e1rmKg,
+        })),
+        weeklyBest: weeklyBestLifts(inRange, me.settings.weekStartsOn).map((b) => ({
+          weekStart: b.weekStart,
+          exercise: names.get(b.exerciseId) ?? "?",
+          e1rmKg: b.e1rmKg,
+        })),
+      };
+    },
+  }),
+
+  log_lift: tool({
+    description:
+      "Registra la mejor serie de un ejercicio en un día (reemplaza la de ese ejercicio y día). 'exercise' es el nombre (se acepta parte del nombre: 'banca' encuentra 'Press de banca'). weightKg es el peso total, barra incluida. rir (0 a 5) es opcional.",
+    input: z.object({
+      exercise: z.string().trim().min(1).max(60),
+      weightKg: z.number().min(0).max(700),
+      reps: z.number().int().min(1).max(100),
+      rir: z.number().int().min(0).max(5).optional(),
+      note: z.string().max(120).optional(),
+      date: date.optional(),
+    }),
+    run: async ({ exercise, weightKg, reps, rir, note, date }, api) => {
+      const exercises = await api.req<ExerciseDTO[]>("GET", "/exercises");
+      const found = findExercise(exercises, exercise);
+      if (!found) throw new Error(`No hay un ejercicio que se llame así. Los disponibles: ${exercises.map((e) => e.name).join(", ")}.`);
+      const saved = await api.req<LiftDTO>("PUT", "/lifts", {
+        date: await api.day(date),
+        exerciseId: found.id,
+        weightKg,
+        reps,
+        rir: rir ?? null,
+        note: note ?? null,
+      });
+      return { ...saved, exercise: found.name };
+    },
+  }),
+
+  get_progress_summary: tool({
+    description:
+      "Resumen para la revisión semanal en una sola llamada: por semana, media de peso (solo en ayunas) con su cambio, cintura con su cambio, una lectura cruzada (grasa, agua o músculo…), kcal y proteína promedio de los días con comidas cargadas, 1RM estimado de los ejercicios clave y cuántas fotos de progreso hay (con sus fechas; las imágenes no se exponen). Semanas de la más vieja a la actual (que puede estar incompleta).",
+    input: z.object({ weeks: z.number().int().min(1).max(26).default(4) }),
+    readOnly: true,
+    run: async ({ weeks }, api) => {
+      const me = await api.profile();
+      const today = await api.day();
+      const from = addDays(startOfWeek(today, me.settings.weekStartsOn), -7 * (weeks - 1));
+      const [weights, measurements, lifts, exercises, range, photos] = await Promise.all([
+        api.req<WeightDTO[]>("GET", "/weights"),
+        api.req<MeasurementDTO[]>("GET", "/measurements"),
+        api.req<LiftDTO[]>("GET", "/lifts"),
+        api.req<ExerciseDTO[]>("GET", "/exercises"),
+        api.req<RangeResponse>("GET", `/days?from=${from}&to=${today}`),
+        api.req<PhotosResponse>("GET", "/photos"),
+      ]);
+      return {
+        weeks: buildProgressSummary({
+          today,
+          weekStartsOn: me.settings.weekStartsOn,
+          weeks,
+          weights,
+          measurements,
+          lifts,
+          exercises,
+          days: range.days.map((d) => ({ date: d.date, kcal: d.totals.kcal, proteinG: d.totals.proteinG, entryCount: d.entryCount })),
+          photos: photos.photos,
+        }),
+      };
     },
   }),
 };
@@ -319,7 +485,7 @@ async function handleOne(msg: RpcRequest, call: CallApi): Promise<RpcResponse | 
         capabilities: { tools: { listChanged: false } },
         serverInfo: { name: "macros", title: "Macros", version: "1.0.0" },
         instructions:
-          "Macros registra comidas (kcal, proteína, grasa, carbohidratos) y peso. Para cargar algo, primero search_foods (get_meals, get_daily_totals, get_weights y get_goals para analizar); si no existe, create_food o add_quick_entry. Las fechas son YYYY-MM-DD en la zona horaria del usuario (get_profile da 'today').",
+          "Macros registra comidas (kcal, proteína, grasa, carbohidratos), peso, medidas (cintura), fuerza y fotos de progreso. Para cargar algo, primero search_foods (get_meals, get_daily_totals, get_weights y get_goals para analizar); si no existe, create_food o add_quick_entry. Para revisar el progreso usá get_progress_summary; el detalle está en get_weights, get_measurements y get_lifts. Las fechas son YYYY-MM-DD en la zona horaria del usuario (get_profile da 'today').",
       });
     }
     case "ping":

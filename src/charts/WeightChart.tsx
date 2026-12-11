@@ -170,10 +170,10 @@ export function WeightChart({
                 cx={x(e.date)}
                 cy={y(e.weightKg)}
                 r={on ? 6 : 3}
-                fill={on ? "var(--ink)" : "var(--muted)"}
+                fill={on ? "var(--ink)" : e.fasted === false ? "none" : "var(--muted)"}
                 opacity={on ? 1 : 0.55}
-                stroke={on ? "var(--surface)" : "none"}
-                strokeWidth={2}
+                stroke={on ? "var(--surface)" : e.fasted === false ? "var(--muted)" : "none"}
+                strokeWidth={e.fasted === false && !on ? 1.5 : 2}
                 style={{ transition: "r 260ms var(--spring-bouncy)" }}
               />
             );
@@ -228,6 +228,7 @@ export function WeightChart({
           <p className="tabular">
             <span className="font-display text-base font-bold">{fmtKg(active.weightKg)} kg</span>
             {active.note ? <span className="text-ink-2"> · {active.note}</span> : null}
+            {active.fasted === false ? <span className="text-ink-2"> · {tr("fuera de la media", "not in average")}</span> : null}
           </p>
           {activeWeek && <p className="text-ink-2 tabular">
               {tr("Media semana", "Week average")}: {fmtKg(activeWeek.average)}
@@ -269,6 +270,10 @@ export function WeightLegend() {
       <span className="inline-flex items-center gap-1.5">
         <span className="inline-block size-2 rounded-full bg-muted opacity-70" aria-hidden />
         {tr("Pesaje diario", "Daily weigh-in")}
+      </span>
+      <span className="inline-flex items-center gap-1.5">
+        <span className="inline-block size-2 rounded-full border-[1.5px] border-muted opacity-70" aria-hidden />
+        {tr("No en ayunas", "Not fasted")}
       </span>
       <span className="inline-flex items-center gap-1.5">
         <span className="inline-block h-[3px] w-4 rounded-full bg-accent-text" aria-hidden />

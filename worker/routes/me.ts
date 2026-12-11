@@ -34,6 +34,14 @@ export const meRoutes = new Hono<AppEnv>()
       patch.creatineReminder = body.creatineReminder;
       patch.creatineLastReminder = null;
     }
+    if (body.measureReminder != null) {
+      patch.measureReminder = body.measureReminder;
+      patch.measureLastReminder = null;
+    }
+    if (body.measureReminderDay != null && body.measureReminderDay !== current.measureReminderDay) {
+      patch.measureReminderDay = body.measureReminderDay;
+      patch.measureLastReminder = null;
+    }
     if (body.reminderTime && body.reminderTime !== current.reminderTime) {
       patch.reminderTime = body.reminderTime;
       patch.reminderLastSentDate = null;

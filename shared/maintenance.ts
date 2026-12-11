@@ -7,7 +7,7 @@
 // mantenimiento. Solo se usan semanas completas (la actual queda afuera).
 
 import { addDays, diffDays, type ISODate, startOfWeek, type WeekStart } from "./dates";
-import { average, type WeightEntry } from "./weight";
+import { average, isFasted, type WeightEntry } from "./weight";
 
 export const KCAL_PER_KG = 7700;
 /** Por debajo de esta tendencia (kg/semana) consideramos el peso estable. */
@@ -76,7 +76,7 @@ export function estimateMaintenance(input: MaintenanceInput): MaintenanceEstimat
   const currentStart = startOfWeek(input.today, input.weekStartsOn);
 
   const byWeek = new Map<ISODate, number[]>();
-  for (const w of input.weights) {
+  for (const w of input.weights.filter(isFasted)) {
     const start = startOfWeek(w.date, input.weekStartsOn);
     if (start >= currentStart) continue;
     const list = byWeek.get(start) ?? [];

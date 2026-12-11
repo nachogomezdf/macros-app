@@ -156,3 +156,39 @@ describe("peso para medir un día", () => {
     expect(weightForDate([], "2026-12-01")).toBeNull();
   });
 });
+
+describe("pesajes que no son en ayunas", () => {
+  const entries = [
+    { date: "2026-12-01", weightKg: 76, fasted: true },
+    { date: "2026-12-02", weightKg: 78, fasted: false, note: "después de comer" },
+    { date: "2026-12-03", weightKg: 75.8 },
+  ];
+
+  it("la media semanal usa solo los pesajes en ayunas, pero el día los muestra todos", () => {
+    const [week] = buildWeightWeeks(entries, { today: "2026-12-03", weekStartsOn: 1, mode: "free", dailySince: null });
+    expect(week.average).toBeCloseTo(75.9);
+    expect(week.min).toBeCloseTo(75.8);
+    expect(week.max).toBeCloseTo(76);
+    expect(week.days.find((d) => d.date === "2026-12-02")?.mark).toBe("logged");
+  });
+
+  it("weightForDate prefiere el pesaje en ayunas y cae al otro si es el único", () => {
+    expect(weightForDate([{ date: "2026-12-01", weightKg: 77, fasted: false }, ...entries], "2026-12-01")?.weightKg).toBeCloseTo(76);
+    // El del 2/12 no es en ayunas: ese día vale el último en ayunas anterior
+    expect(weightForDate(entries, "2026-12-02")?.weightKg).toBeCloseTo(76);
+    // Si no hay ningún pesaje en ayunas, vale cualquiera
+    expect(weightForDate([{ date: "2026-12-02", weightKg: 78, fasted: false }], "2026-12-02")?.weightKg).toBeCloseTo(78);
+  });
+
+  it("la estimación de mantenimiento ignora los pesajes fuera de ayunas", () => {
+    const today = "2026-12-24";
+    const starts = ["2026-11-23", "2026-11-30", "2026-12-07", "2026-12-14"];
+    const intakes = eachDay("2026-11-23", "2026-12-20").map((date) => ({ date, kcal: 2480, entryCount: 4 }));
+    const weights = starts.flatMap((start) => [0, 2, 4].map((i) => ({ date: addDays(start, i), weightKg: 76.3 })));
+    // Un pesaje 3 kg más alto cada semana, después de comer: no debe mover la media.
+    const noisy = [...weights, ...starts.map((start) => ({ date: addDays(start, 1), weightKg: 79.3, fasted: false }))];
+    const clean = estimateMaintenance({ weights, intakes, today, weekStartsOn: 1 });
+    const withNoise = estimateMaintenance({ weights: noisy, intakes, today, weekStartsOn: 1 });
+    expect(withNoise).toEqual(clean);
+  });
+});

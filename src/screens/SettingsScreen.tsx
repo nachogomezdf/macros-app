@@ -17,7 +17,7 @@ import { MacroDot } from "../charts/MacroMeter";
 import { ScreenHeader, ScreenTitle } from "../components/ScreenHeader";
 import { Sheet } from "../components/Sheet";
 import { useToast } from "../components/Toast";
-import { Button, Card, EmptyState, Field, IconTile, SearchField, Segmented, Spinner, Toggle } from "../components/ui";
+import { Button, Card, Chip, EmptyState, Field, IconTile, SearchField, Segmented, Spinner, Toggle } from "../components/ui";
 import { AppPasswords } from "../features/AppPasswords";
 import { FoodEditorSheet, Notice } from "../features/FoodEditor";
 import { GoalQuiz } from "../features/GoalQuiz";
@@ -28,7 +28,8 @@ import { clearLocalData } from "../lib/cache";
 import { disablePush, enablePush, usePushDevice } from "../lib/push";
 import { CREATINE_SLOTS, slotLabel } from "../../shared/reminders";
 import { setSessionFlag } from "../lib/sessionFlag";
-import { fmtG, fmtKcal, normalizeText, parseDecimal, toInputValue } from "../lib/format";
+import { addDays } from "../../shared/dates";
+import { fmtG, fmtKcal, normalizeText, parseDecimal, toInputValue, weekdayLetter, weekdayLong } from "../lib/format";
 import { useActivateGoal, useDeleteGoal, useFoods, useSaveGoal, useUpdateSettings, useWeights } from "../lib/queries";
 import { latestEntry } from "../../shared/weight";
 import { useSession } from "../lib/session";
@@ -111,21 +112,25 @@ export function SettingsScreen() {
               </span>
               {tr("Nuevo perfil", "New profile")}
             </button>
-            <button
-              type="button"
-              onClick={() => setQuizOpen(true)}
-              className="flex min-h-14 w-full items-center gap-3 border-t border-line px-3.5 text-left font-semibold transition-colors active:bg-raised/60"
-            >
-              <span className="grid size-9 place-items-center rounded-xl bg-raised text-ink-2" aria-hidden>
-                <Calculator size={19} />
-              </span>
-              <span className="min-w-0 flex-1">
-                {tr("Calcular con el quiz", "Calculate with the quiz")}
-                <span className="block text-sm font-normal text-ink-2">{tr("Tus calorías de mantenimiento y macros sugeridos", "Your maintenance calories and suggested macros")}</span>
-              </span>
-              <ChevronRight size={20} className="text-muted" />
-            </button>
           </Card>
+          <button
+            type="button"
+            onClick={() => setQuizOpen(true)}
+            className="mt-3 flex w-full items-center gap-3.5 rounded-3xl border border-line bg-surface p-4 shadow-card text-left transition-colors active:bg-raised/60"
+          >
+            <span className="grid size-11 shrink-0 place-items-center rounded-2xl bg-accent-soft text-accent-text" aria-hidden>
+              <Calculator size={22} />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block font-display text-base font-bold leading-tight">
+                {tr("¿No sabés qué objetivo usar?", "Not sure which goal to use?")}
+              </span>
+              <span className="mt-0.5 block text-sm text-ink-2">
+                {tr("Respondé 4 preguntas y calculamos tus calorías y macros.", "Answer 4 questions and we'll work out your calories and macros.")}
+              </span>
+            </span>
+            <ChevronRight size={20} className="shrink-0 text-muted" />
+          </button>
         </Section>
 
         <Section title={tr("Peso", "Weight")}>
@@ -155,7 +160,10 @@ export function SettingsScreen() {
         </Section>
 
         <Section title={tr("Recordatorios", "Reminders")}>
-          <CreatineReminder />
+          <div className="space-y-3">
+            <CreatineReminder />
+            <MeasureReminder />
+          </div>
         </Section>
 
         <Section title={tr("General", "General")}>
@@ -510,6 +518,50 @@ function CreatineReminder() {
         <>
           <p className="text-sm text-ink-2">
             {tr("Usa la hora de tu zona horaria. Si ya la marcaste, no llega ninguno.", "It uses your time zone. If you've already checked it off, none are sent.")}
+          </p>
+          <PushControls />
+        </>
+      )}
+    </Card>
+  );
+}
+
+/** Aviso semanal para medirse (cintura) y sacar las fotos de progreso. */
+function MeasureReminder() {
+  const { settings } = useSession();
+  const update = useUpdateSettings();
+  const toast = useToast();
+  const onError = (e: unknown) => toast({ message: errorMessage(e), tone: "error" });
+  // Orden de la semana según el usuario; el valor es el día (0 = domingo).
+  const days = (settings.weekStartsOn === 1 ? [1, 2, 3, 4, 5, 6, 0] : [0, 1, 2, 3, 4, 5, 6]) as number[];
+  return (
+    <Card className="space-y-3 p-4">
+      <Toggle
+        label={tr("Aviso semanal de medidas", "Weekly measurements reminder")}
+        description={tr("Un aviso suave, un día por semana, para medir la cintura y sacar las fotos.", "A gentle nudge once a week to measure your waist and take your photos.")}
+        checked={settings.measureReminder}
+        onChange={(measureReminder) => update.mutate({ measureReminder }, { onError })}
+      />
+      {settings.measureReminder && (
+        <>
+          <div>
+            <p className="mb-2 text-[13px] font-semibold text-ink-2">{tr("Qué día", "Which day")}</p>
+            <div className="flex gap-1.5" role="radiogroup" aria-label={tr("Día del aviso", "Reminder day")}>
+              {days.map((d) => (
+                <Chip
+                  key={d}
+                  active={settings.measureReminderDay === d}
+                  onClick={() => update.mutate({ measureReminderDay: d }, { onError })}
+                  className="min-w-0 flex-1 justify-center px-0"
+                  aria-label={weekdayLong(addDays("2026-12-06", d))}
+                >
+                  {weekdayLetter(addDays("2026-12-06", d))}
+                </Chip>
+              ))}
+            </div>
+          </div>
+          <p className="text-sm text-ink-2">
+            {tr("Llega a las 10:00 de tu zona horaria. Si ya cargaste la cintura ese día, no llega.", "It arrives at 10:00 in your time zone. If you've already logged your waist that day, it doesn't.")}
           </p>
           <PushControls />
         </>

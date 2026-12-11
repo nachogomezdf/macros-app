@@ -9,15 +9,22 @@ import type {
   EntryUnit,
   FoodDraft,
   FoodDTO,
+  ExerciseDTO,
   GoalProfileDTO,
+  LiftDTO,
   MealTemplateDTO,
+  MeasurementDTO,
   MeResponse,
+  PhotoDTO,
+  PhotosResponse,
   RangeResponse,
   SettingsDTO,
   WeightDTO,
 } from "../../shared/api";
 import type { ISODate } from "../../shared/dates";
 import { portionFactor, scaleQuantity } from "../../shared/dish";
+import type { PhotoPose } from "../../shared/photos";
+import type { MeasureType } from "../../shared/progress";
 import { type Macros, type Meal, macrosFor, type QuantityUnit, roundMacros } from "../../shared/nutrition";
 import { api } from "./api";
 import { localName } from "./dataNames";
@@ -30,6 +37,10 @@ export const keys = {
   foods: ["foods"] as const,
   templates: ["templates"] as const,
   weights: ["weights"] as const,
+  measurements: ["measurements"] as const,
+  exercises: ["exercises"] as const,
+  lifts: ["lifts"] as const,
+  photos: ["photos"] as const,
 };
 
 // ---------------------------------------------------------------------------
@@ -442,8 +453,8 @@ export function useArchiveFood() {
 export function useSaveWeight() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ date, weightKg, note }: { date: ISODate; weightKg: number; note: string | null }) =>
-      api.put<WeightDTO>(`/weights/${date}`, { weightKg, note }),
+    mutationFn: ({ date, weightKg, note, fasted = true }: { date: ISODate; weightKg: number; note: string | null; fasted?: boolean }) =>
+      api.put<WeightDTO>(`/weights/${date}`, { weightKg, note, fasted }),
     onSuccess: (saved) => {
       qc.setQueryData<WeightDTO[]>(keys.weights, (list) =>
         [...(list ?? []).filter((w) => w.date !== saved.date), saved].sort((a, b) => a.date.localeCompare(b.date)),
@@ -461,6 +472,140 @@ export function useDeleteWeight() {
       qc.setQueryData<WeightDTO[]>(keys.weights, (list) => list?.filter((w) => w.date !== date));
     },
     onSettled: () => qc.invalidateQueries({ queryKey: keys.weights }),
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Medidas, fuerza y fotos de progreso
+// ---------------------------------------------------------------------------
+
+export function useMeasurements() {
+  return useQuery({
+    queryKey: keys.measurements,
+    queryFn: ({ signal }) => api.get<MeasurementDTO[]>("/measurements", signal),
+  });
+}
+
+export function useSaveMeasurement() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ date, type, valueCm, note = null }: { date: ISODate; type: MeasureType; valueCm: number; note?: string | null }) =>
+      api.put<MeasurementDTO>(`/measurements/${date}/${type}`, { valueCm, note }),
+    onSuccess: (saved) => {
+      qc.setQueryData<MeasurementDTO[]>(keys.measurements, (list) =>
+        [...(list ?? []).filter((m) => !(m.date === saved.date && m.type === saved.type)), saved].sort((a, b) => a.date.localeCompare(b.date)),
+      );
+    },
+    onSettled: () => qc.invalidateQueries({ queryKey: keys.measurements }),
+  });
+}
+
+export function useDeleteMeasurement() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ date, type }: { date: ISODate; type: MeasureType }) => api.delete(`/measurements/${date}/${type}`),
+    onMutate: ({ date, type }) => {
+      qc.setQueryData<MeasurementDTO[]>(keys.measurements, (list) => list?.filter((m) => !(m.date === date && m.type === type)));
+    },
+    onSettled: () => qc.invalidateQueries({ queryKey: keys.measurements }),
+  });
+}
+
+export function useExercises() {
+  return useQuery({
+    queryKey: keys.exercises,
+    queryFn: ({ signal }) => api.get<ExerciseDTO[]>("/exercises", signal),
+  });
+}
+
+export function useCreateExercise() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: { name: string; isKey: boolean }) => api.post<ExerciseDTO>("/exercises", input),
+    onSettled: () => qc.invalidateQueries({ queryKey: keys.exercises }),
+  });
+}
+
+export function useUpdateExercise() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, ...patch }: { id: string; name?: string; isKey?: boolean }) => api.patch<ExerciseDTO>(`/exercises/${id}`, patch),
+    onMutate: ({ id, ...patch }) => {
+      qc.setQueryData<ExerciseDTO[]>(keys.exercises, (list) => list?.map((e) => (e.id === id ? { ...e, ...patch } : e)));
+    },
+    onSettled: () => qc.invalidateQueries({ queryKey: keys.exercises }),
+  });
+}
+
+export function useDeleteExercise() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.delete(`/exercises/${id}`),
+    onMutate: (id) => {
+      qc.setQueryData<ExerciseDTO[]>(keys.exercises, (list) => list?.filter((e) => e.id !== id));
+    },
+    onSettled: () => {
+      qc.invalidateQueries({ queryKey: keys.exercises });
+      qc.invalidateQueries({ queryKey: keys.lifts });
+    },
+  });
+}
+
+export function useLifts() {
+  return useQuery({
+    queryKey: keys.lifts,
+    queryFn: ({ signal }) => api.get<LiftDTO[]>("/lifts", signal),
+  });
+}
+
+export function useSaveLift() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: { date: ISODate; exerciseId: string; weightKg: number; reps: number; rir: number | null; note?: string | null }) =>
+      api.put<LiftDTO>("/lifts", { note: null, ...input }),
+    onSuccess: (saved) => {
+      qc.setQueryData<LiftDTO[]>(keys.lifts, (list) =>
+        [...(list ?? []).filter((l) => !(l.date === saved.date && l.exerciseId === saved.exerciseId)), saved].sort((a, b) => a.date.localeCompare(b.date)),
+      );
+    },
+    onSettled: () => qc.invalidateQueries({ queryKey: keys.lifts }),
+  });
+}
+
+export function useDeleteLift() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.delete(`/lifts/${id}`),
+    onMutate: (id) => {
+      qc.setQueryData<LiftDTO[]>(keys.lifts, (list) => list?.filter((l) => l.id !== id));
+    },
+    onSettled: () => qc.invalidateQueries({ queryKey: keys.lifts }),
+  });
+}
+
+export function usePhotos() {
+  return useQuery({
+    queryKey: keys.photos,
+    queryFn: ({ signal }) => api.get<PhotosResponse>("/photos", signal),
+  });
+}
+
+export function useUploadPhoto() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ date, pose, image }: { date: ISODate; pose: PhotoPose; image: Blob }) => api.putBlob<PhotoDTO>(`/photos/${date}/${pose}`, image),
+    onSettled: () => qc.invalidateQueries({ queryKey: keys.photos }),
+  });
+}
+
+export function useDeletePhoto() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.delete(`/photos/${id}`),
+    onMutate: (id) => {
+      qc.setQueryData<PhotosResponse>(keys.photos, (r) => (r ? { ...r, photos: r.photos.filter((p) => p.id !== id) } : r));
+    },
+    onSettled: () => qc.invalidateQueries({ queryKey: keys.photos }),
   });
 }
 

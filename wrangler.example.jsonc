@@ -23,6 +23,11 @@
     }
   ],
 
+  // Fotos de progreso (privadas, no son públicas nunca). Opcional: sin este bloque la app
+  // funciona igual y simplemente no ofrece fotos. El bucket se crea con
+  // `npx wrangler r2 bucket create macros-photos`.
+  "r2_buckets": [{ "binding": "PHOTOS", "bucket_name": "macros-photos" }],
+
   // Dominio propio (opcional): descomentá y poné el tuyo. El dominio tiene que
   // estar en la misma cuenta de Cloudflare.
   // "routes": [{ "pattern": "tu-dominio.com", "custom_domain": true }],

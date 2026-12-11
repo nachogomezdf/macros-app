@@ -19,7 +19,7 @@ import { MealsScreen } from "./screens/MealsScreen";
 import { OnboardingScreen } from "./screens/OnboardingScreen";
 import { SettingsScreen } from "./screens/SettingsScreen";
 import { SummaryScreen } from "./screens/SummaryScreen";
-import { WeightScreen } from "./screens/WeightScreen";
+import { ProgressScreen } from "./screens/ProgressScreen";
 import { setSessionFlag } from "./lib/sessionFlag";
 import { useDesktop } from "./lib/useDesktop";
 
@@ -103,7 +103,7 @@ const routes = (
   <Switch>
     <Route path="/" component={MealsScreen} />
     <Route path="/resumen" component={SummaryScreen} />
-    <Route path="/peso" component={WeightScreen} />
+    <Route path="/peso" component={ProgressScreen} />
     <Route path="/ajustes" component={SettingsScreen} />
     <Route>
       <Redirect to="/" />
@@ -160,7 +160,7 @@ function TimezoneSync() {
 const TABS: { href: string; label: () => string; icon: ReactNode }[] = [
   { href: "/", label: () => tr("Comidas", "Meals"), icon: <UtensilsCrossed size={22} strokeWidth={2.2} /> },
   { href: "/resumen", label: () => tr("Resumen", "Summary"), icon: <ChartPie size={22} strokeWidth={2.2} /> },
-  { href: "/peso", label: () => tr("Peso", "Weight"), icon: <Scale size={22} strokeWidth={2.2} /> },
+  { href: "/peso", label: () => tr("Progreso", "Progress"), icon: <Scale size={22} strokeWidth={2.2} /> },
   { href: "/ajustes", label: () => tr("Ajustes", "Settings"), icon: <Settings size={22} strokeWidth={2.2} /> },
 ];
 
@@ -184,7 +184,7 @@ function Sidebar() {
         className="press inline-flex h-12 items-center justify-center gap-2 rounded-2xl bg-primary px-4 font-semibold text-on-primary"
       >
         <Plus size={20} strokeWidth={2.6} />
-        {weight ? tr("Registrar peso", "Log weight") : tr("Agregar comida", "Add food")}
+        {weight ? tr("Registrar", "Log") : tr("Agregar comida", "Add food")}
       </button>
       <nav aria-label={tr("Secciones", "Sections")}>
         <ul className="space-y-1">
@@ -253,7 +253,7 @@ function Dock() {
         </nav>
         <button
           type="button"
-          aria-label={location.startsWith("/peso") ? tr("Registrar peso", "Log weight") : tr("Agregar comida", "Add food")}
+          aria-label={location.startsWith("/peso") ? tr("Registrar", "Log") : tr("Agregar comida", "Add food")}
           data-burst={burst ? "1" : undefined}
           onAnimationEnd={() => setBurst(false)}
           onClick={() => {

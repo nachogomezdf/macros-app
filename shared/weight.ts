@@ -9,6 +9,12 @@ export interface WeightEntry {
   date: ISODate;
   weightKg: number;
   note?: string | null;
+  /** En ayunas (por defecto sí). Solo los pesajes en ayunas entran en medias y tendencias. */
+  fasted?: boolean;
+}
+
+export function isFasted(e: Pick<WeightEntry, "fasted">): boolean {
+  return e.fasted !== false;
 }
 
 /**
@@ -92,7 +98,7 @@ export function buildWeightWeeks(entries: readonly WeightEntry[], opts: WeightHi
       if (entry) weekEntries.push(entry);
       days.push({ date, mark: dayMark(date, entry, opts), weightKg: entry?.weightKg ?? null });
     }
-    const weights = weekEntries.map((e) => e.weightKg);
+    const weights = weekEntries.filter(isFasted).map((e) => e.weightKg);
     const avg = average(weights);
     const week: WeightWeek = {
       start,
@@ -139,9 +145,12 @@ export function currentStreak(entries: readonly WeightEntry[], today: ISODate): 
  * anterior al primer registro, el más viejo que haya. null si no hay ninguno.
  */
 export function weightForDate(entries: readonly WeightEntry[], date: ISODate): WeightEntry | null {
+  // Se prefieren los pesajes en ayunas; si no hay ninguno, vale cualquiera.
+  const fasted = entries.filter(isFasted);
+  const pool = fasted.length > 0 ? fasted : entries;
   let before: WeightEntry | null = null;
   let first: WeightEntry | null = null;
-  for (const e of entries) {
+  for (const e of pool) {
     if (e.date <= date && (!before || e.date > before.date)) before = e;
     if (!first || e.date < first.date) first = e;
   }

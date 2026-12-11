@@ -1,10 +1,10 @@
 // Peso: último registro, media semanal contra la semana anterior, gráfico,
 // estimación del mantenimiento real y la lista de semanas con sus días.
 
-import { ArrowDown, ArrowUp, Equal, Plus, Scale, Trash } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { ArrowDown, ArrowUp, ChevronDown, Equal, Plus, Ruler, Scale, Trash } from "lucide-react";
+import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "wouter";
-import type { WeightDTO } from "../../shared/api";
+import type { MeasurementDTO, WeightDTO } from "../../shared/api";
 import { addDays, diffDays, type ISODate, isISODate } from "../../shared/dates";
 import {
   CALORIE_TARGET_LABELS,
@@ -14,15 +14,20 @@ import {
   suggestedCalories,
 } from "../../shared/maintenance";
 import { gramsFromPercents, percentsFromGrams } from "../../shared/nutrition";
+import { EXTRA_MEASURE_TYPES, type MeasureType, type ProgressReading, progressReading, weeklyMeasures } from "../../shared/progress";
 import { buildWeightWeeks, type DayMark, latestEntry, type WeightWeek } from "../../shared/weight";
+import { LineChart } from "../charts/LineChart";
 import { type WeeklyPoint, WeightChart, WeightLegend } from "../charts/WeightChart";
+import { MeasureSheet, measureLabel } from "../features/MeasureSheet";
 import { Notice } from "../features/FoodEditor";
 import { ScreenHeader, ScreenTitle } from "../components/ScreenHeader";
 import { Sheet } from "../components/Sheet";
 import { useToast } from "../components/Toast";
-import { Button, Card, Chip, EmptyState, Field, IconTile, Roll, Segmented, Skeleton } from "../components/ui";
+import { Button, Card, Chip, EmptyState, Field, IconTile, Roll, Segmented, Skeleton, Toggle } from "../components/ui";
 import { errorMessage } from "../lib/api";
 import {
+  fmtCm,
+  fmtCmDelta,
   fmtKcal,
   fmtKg,
   fmtKgDelta,
@@ -34,7 +39,7 @@ import {
   toInputValue,
   weekdayLetter,
 } from "../lib/format";
-import { useDeleteWeight, useRange, useSaveGoal, useSaveWeight, useWeights } from "../lib/queries";
+import { useDeleteWeight, useMeasurements, useRange, useSaveGoal, useSaveMeasurement, useSaveWeight, useWeights } from "../lib/queries";
 import { tr } from "../lib/i18n";
 import { usePrimaryAction } from "../lib/primaryAction";
 import { useSession, useToday } from "../lib/session";
@@ -87,7 +92,7 @@ const NOTE_PRESETS = (): string[] => [
 ];
 type RangeKey = (typeof RANGES)[number]["value"];
 
-export function WeightScreen() {
+export function WeightView({ tabs }: { tabs: ReactNode }) {
   const desktop = useDesktop();
   const { settings } = useSession();
   const today = useToday();
@@ -96,10 +101,17 @@ export function WeightScreen() {
   const [editing, setEditing] = useState<{ date: ISODate } | null>(null);
   const [range, setRange] = useState<RangeKey>("3M");
   const [applyOpen, setApplyOpen] = useState(false);
+  const [measureOpen, setMeasureOpen] = useState<{ type: MeasureType } | null>(null);
+  const [chartMode, setChartMode] = useState<"weight" | "waist">("weight");
+  const measurements = useMeasurements();
 
   useEffect(() => {
-    if (params.get("registrar") === "1") {
+    const what = params.get("registrar");
+    if (what === "1") {
       setEditing({ date: today });
+      setParams({}, { replace: true });
+    } else if (what === "cintura") {
+      setMeasureOpen({ type: "waist" });
       setParams({}, { replace: true });
     }
   }, [params, setParams, today]);
@@ -122,6 +134,15 @@ export function WeightScreen() {
   const current = weeks[0];
   const lastWithAvg = weeks.find((w) => w.average != null);
   const weighedToday = entries.some((e) => e.date === today);
+
+  // Cintura: última medida de cada semana y lectura cruzada con la media de peso.
+  const allMeasures = measurements.data ?? [];
+  const waistEntries = useMemo(() => allMeasures.filter((m) => m.type === "waist"), [allMeasures]);
+  const waistWeeks = useMemo(() => weeklyMeasures(allMeasures, settings.weekStartsOn, "waist"), [allMeasures, settings.weekStartsOn]);
+  const lastWaistWeek = waistWeeks.at(-1) ?? null;
+  const weightWeekOfWaist = lastWaistWeek ? weeks.find((w) => w.start === lastWaistWeek.weekStart) : undefined;
+  const reading: ProgressReading | null =
+    lastWaistWeek?.changeCm != null && weightWeekOfWaist?.change != null ? progressReading(weightWeekOfWaist.change, lastWaistWeek.changeCm) : null;
 
   // Gráfico
   const rangeDays = RANGES.find((r) => r.value === range)!.days;
@@ -155,7 +176,7 @@ export function WeightScreen() {
   return (
     <>
       <ScreenHeader
-        eyebrow={tr("Tendencia", "Trend")}
+        eyebrow={tr("Progreso", "Progress")}
         title={<ScreenTitle>{tr("Peso", "Weight")}</ScreenTitle>}
         actions={
           <button
@@ -168,15 +189,16 @@ export function WeightScreen() {
         }
       />
       <div className="px-4">
+        <div className="mb-3">{tabs}</div>
         {weights.isPending ? (
           <Skeleton heights={[112, 330, 150]} />
         ) : entries.length === 0 ? (
           <Card className="fade-in">
             <EmptyState icon={<Scale size={30} />} title={tr("Todavía no hay pesajes", "No weigh-ins yet")}>
               {tr("Registrá el primero (ideal: en ayunas, a la misma hora).", "Log your first one (ideally fasted, at the same time of day).")}
-              <Button className="mt-5" onClick={() => setEditing({ date: today })}>
-                {tr("Registrar peso", "Log weight")}
-              </Button>
+              <div className="mt-5">
+                <Button onClick={() => setEditing({ date: today })}>{tr("Registrar peso", "Log weight")}</Button>
+              </div>
             </EmptyState>
           </Card>
         ) : (
@@ -226,16 +248,48 @@ export function WeightScreen() {
               </Card>
             </div>
 
+            <WaistCard week={lastWaistWeek} reading={reading} onMeasure={() => setMeasureOpen({ type: "waist" })} />
+
             <Card className="p-4">
-              <div className="mb-3 flex items-center justify-between gap-2">
-                <WeightLegend />
-              </div>
-              <WeightChart key={range} entries={inRange} weekly={weekly} from={from} to={today} />
+              {waistEntries.length > 0 && (
+                <div className="mb-3">
+                  <Segmented
+                    label={tr("Qué mostrar", "What to show")}
+                    size="sm"
+                    value={chartMode}
+                    onChange={setChartMode}
+                    options={[
+                      { value: "weight", label: tr("Peso", "Weight") },
+                      { value: "waist", label: tr("Cintura", "Waist") },
+                    ]}
+                  />
+                </div>
+              )}
+              {chartMode === "waist" && waistEntries.length > 0 ? (
+                <LineChart
+                  key={`waist-${range}`}
+                  points={waistEntries.filter((m) => m.date >= from && m.date <= today).map((m) => ({ date: m.date, value: m.valueCm, note: m.note }))}
+                  from={from}
+                  to={today}
+                  unit="cm"
+                  format={fmtCm}
+                  ariaLabel={tr("Gráfico de cintura en centímetros", "Waist chart in centimeters")}
+                />
+              ) : (
+                <>
+                  <div className="mb-3 flex items-center justify-between gap-2">
+                    <WeightLegend />
+                  </div>
+                  <WeightChart key={range} entries={inRange} weekly={weekly} from={from} to={today} />
+                </>
+              )}
               <div className="mt-3">
                 <Segmented label={tr("Rango", "Range")} size="sm" value={range} onChange={setRange} options={RANGES.map((r) => ({ value: r.value, label: r.label() }))} />
               </div>
               {entries.length < 3 && <p className="mt-3 text-sm text-ink-2">{tr("Con más pesajes vas a ver la tendencia.", "Log more weigh-ins to see the trend.")}</p>}
             </Card>
+
+            <MoreMeasures measurements={allMeasures} onOpen={(type) => setMeasureOpen({ type })} />
 
             <MaintenanceCard estimate={estimate} onApply={() => setApplyOpen(true)} />
             </Wrap>
@@ -254,7 +308,15 @@ export function WeightScreen() {
         date={editing?.date ?? null}
         today={today}
         entries={entries}
+        measurements={allMeasures}
         onClose={() => setEditing(null)}
+      />
+      <MeasureSheet
+        open={measureOpen != null}
+        onClose={() => setMeasureOpen(null)}
+        today={today}
+        measurements={allMeasures}
+        initialType={measureOpen?.type ?? "waist"}
       />
       <ApplyMaintenanceSheet
         open={applyOpen}
@@ -350,6 +412,110 @@ function MaintenanceCard({
   );
 }
 
+function readingText(r: ProgressReading): string {
+  switch (r) {
+    case "fat_loss":
+      return tr("Perdiendo grasa", "Losing fat");
+    case "water_or_muscle":
+      return tr("Probablemente agua o músculo", "Probably water or muscle");
+    case "fat_gain":
+      return tr("Probablemente grasa: revisá las calorías", "Probably fat: check your calories");
+    case "doubtful":
+      return tr("Medición dudosa: repetila", "Doubtful reading: measure again");
+    case "weight_down":
+      return tr("Baja el peso con la cintura igual: seguí midiendo", "Weight is down, waist the same: keep measuring");
+    case "waist_up":
+      return tr("La cintura sube con el peso estable: repetí la medición", "Waist is up with steady weight: measure again");
+    case "steady":
+      return tr("Sin cambios esta semana", "No change this week");
+  }
+}
+
+function WaistCard({
+  week,
+  reading,
+  onMeasure,
+}: {
+  week: ReturnType<typeof weeklyMeasures>[number] | null;
+  reading: ProgressReading | null;
+  onMeasure: () => void;
+}) {
+  return (
+    <Card className="p-4">
+      <div className="flex items-center gap-3">
+        <IconTile className="size-11">
+          <Ruler size={22} />
+        </IconTile>
+        <div className="min-w-0 flex-1">
+          <p className="text-[11px] font-bold tracking-[0.14em] text-ink-2 uppercase">{tr("Cintura", "Waist")}</p>
+          {week ? (
+            <p className="mt-0.5 font-display text-xl leading-tight font-bold tabular">
+              {fmtCm(week.lastCm)} cm
+              {week.changeCm != null && <span className="text-base font-semibold text-ink-2"> ({fmtCmDelta(week.changeCm)})</span>}
+            </p>
+          ) : (
+            <p className="mt-0.5 text-sm text-ink-2">{tr("Todavía no cargaste tu cintura.", "You haven't logged your waist yet.")}</p>
+          )}
+          {week && (
+            <p className="text-xs text-ink-2">
+              {week.changeCm != null
+                ? tr(
+                    week.previousIsAdjacent ? "última de la semana vs semana anterior" : "última de la semana vs la última medida anterior",
+                    week.previousIsAdjacent ? "last of the week vs previous week" : "last of the week vs previous measurement",
+                  )
+                : tr("última de la semana", "last of the week")}
+            </p>
+          )}
+        </div>
+        <Button variant="secondary" className="shrink-0 px-4" onClick={onMeasure}>
+          {tr("Medir", "Measure")}
+        </Button>
+      </div>
+      {reading && (
+        <p className="mt-3 rounded-2xl bg-raised/70 px-3 py-2 text-sm">
+          <span className="font-semibold">{readingText(reading)}</span>
+          <span className="text-ink-2"> · {tr("peso y cintura contra la semana anterior", "weight and waist vs the previous week")}</span>
+        </p>
+      )}
+    </Card>
+  );
+}
+
+/** Las medidas que no son la cintura, plegadas. */
+function MoreMeasures({ measurements, onOpen }: { measurements: MeasurementDTO[]; onOpen: (type: MeasureType) => void }) {
+  const [open, setOpen] = useState(false);
+  const latest = (type: MeasureType) => measurements.filter((m) => m.type === type).sort((a, b) => b.date.localeCompare(a.date))[0] ?? null;
+  return (
+    <Card className="overflow-hidden">
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen((v) => !v)}
+        className="flex min-h-14 w-full items-center gap-3 px-4 text-left font-semibold active:bg-raised/60"
+      >
+        <span className="flex-1">{tr("Más medidas", "More measurements")}</span>
+        <ChevronDown size={20} className={`text-muted transition-transform duration-300 ${open ? "rotate-180" : ""}`} />
+      </button>
+      {open && (
+        <ul className="divide-y divide-line border-t border-line">
+          {EXTRA_MEASURE_TYPES.map((type) => {
+            const m = latest(type);
+            return (
+              <li key={type}>
+                <button type="button" onClick={() => onOpen(type)} className="flex min-h-13 w-full items-center gap-3 px-4 text-left active:bg-raised/60">
+                  <span className="flex-1">{measureLabel(type)}</span>
+                  <span className="text-sm text-ink-2 tabular">{m ? `${fmtCm(m.valueCm)} cm · ${fmtShortDate(m.date)}` : tr("Sin datos", "No data")}</span>
+                  <Plus size={18} className="text-muted" />
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </Card>
+  );
+}
+
 function WeekRow({ week, today, onDay }: { week: WeightWeek; today: ISODate; onDay: (date: ISODate) => void }) {
   return (
     <Card className="reveal p-3.5">
@@ -417,60 +583,89 @@ function WeightSheet({
   date,
   today,
   entries,
+  measurements,
   onClose,
 }: {
   date: ISODate | null;
   today: ISODate;
   entries: WeightDTO[];
+  measurements: MeasurementDTO[];
   onClose: () => void;
 }) {
   return (
     <Sheet open={date != null} onClose={onClose} title={tr("Registrar peso", "Log weight")}>
-      {date && <WeightForm key={date} initialDate={date} today={today} entries={entries} onDone={onClose} />}
+      {date && <WeightForm key={date} initialDate={date} today={today} entries={entries} measurements={measurements} onDone={onClose} />}
     </Sheet>
   );
 }
+
+/** Notas que indican que el pesaje no fue en ayunas. */
+const NOT_FASTED_NOTES = (): string[] => [tr("post entreno", "post workout"), tr("después de comer", "after eating")];
 
 function WeightForm({
   initialDate,
   today,
   entries,
+  measurements,
   onDone,
 }: {
   initialDate: ISODate;
   today: ISODate;
   entries: WeightDTO[];
+  measurements: MeasurementDTO[];
   onDone: () => void;
 }) {
   const toast = useToast();
   const save = useSaveWeight();
   const del = useDeleteWeight();
+  const saveWaist = useSaveMeasurement();
   const [date, setDate] = useState(initialDate);
   const existing = entries.find((e) => e.date === date) ?? null;
   const last = latestEntry(entries.filter((e) => e.date < date));
+  const waistOf = (d: ISODate) => measurements.find((m) => m.date === d && m.type === "waist");
   const [text, setText] = useState(toInputValue(existing?.weightKg));
   const [note, setNote] = useState(existing?.note ?? (existing ? "" : tr("en ayunas", "fasted")));
+  const [fasted, setFasted] = useState(existing?.fasted ?? true);
+  const [waistText, setWaistText] = useState(toInputValue(waistOf(date)?.valueCm));
 
   useEffect(() => {
     const e = entries.find((x) => x.date === date);
     setText(toInputValue(e?.weightKg));
     setNote(e?.note ?? (e ? "" : tr("en ayunas", "fasted")));
+    setFasted(e?.fasted ?? true);
+    setWaistText(toInputValue(waistOf(date)?.valueCm));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [date]);
+
+  /** Elegir una nota de "post entreno" o "después de comer" saca el pesaje de la media, y "en ayunas" lo vuelve a meter. */
+  function pickNote(n: string) {
+    const next = note === n ? "" : n;
+    setNote(next);
+    if (NOT_FASTED_NOTES().includes(next)) setFasted(false);
+    else if (next === tr("en ayunas", "fasted")) setFasted(true);
+  }
 
   const kg = parseDecimal(text);
   const valid = kg != null && kg >= 20 && kg <= 400;
   const diff = valid && last ? kg - last.weightKg : null;
+  const waistCm = parseDecimal(waistText);
+  const waistFilled = waistText.trim() !== "";
+  const waistValid = !waistFilled || (waistCm != null && waistCm >= 10 && waistCm <= 300);
 
   return (
     <form
       className="space-y-4 pt-1"
       onSubmit={(e) => {
         e.preventDefault();
-        if (!valid) return;
+        if (!valid || !waistValid) return;
         save.mutate(
-          { date, weightKg: kg, note: note.trim() || null },
+          { date, weightKg: kg, note: note.trim() || null, fasted },
           {
             onSuccess: () => {
+              // La cintura va con el pesaje del día; si no cambió, no se vuelve a mandar.
+              if (waistFilled && waistCm != null && waistCm !== waistOf(date)?.valueCm) {
+                saveWaist.mutate({ date, type: "waist", valueCm: waistCm });
+              }
               toast({ message: tr(`${fmtKg(kg)} kg registrado`, `${fmtKg(kg)} kg logged`) });
               onDone();
             },
@@ -503,12 +698,27 @@ function WeightForm({
         <Field label={tr("Nota (opcional)", "Note (optional)")} value={note} maxLength={80} onChange={(e) => setNote(e.target.value)} />
         <div className="no-scrollbar -mx-4 mt-2.5 flex gap-2 overflow-x-auto px-4">
           {NOTE_PRESETS().map((n) => (
-            <Chip key={n} active={note === n} onClick={() => setNote(note === n ? "" : n)}>
+            <Chip key={n} active={note === n} onClick={() => pickNote(n)}>
               {n}
             </Chip>
           ))}
         </div>
       </div>
+      <Toggle
+        label={tr("En ayunas", "Fasted")}
+        description={fasted ? tr("Cuenta para la media semanal.", "Counts toward the weekly average.") : tr("Queda registrado pero fuera de la media semanal.", "Logged, but left out of the weekly average.")}
+        checked={fasted}
+        onChange={setFasted}
+      />
+      <Field
+        label={tr("Cintura (cm, opcional)", "Waist (cm, optional)")}
+        inputMode="decimal"
+        suffix="cm"
+        placeholder={tr("85,0", "85.0")}
+        value={waistText}
+        onChange={(e) => setWaistText(e.target.value)}
+        error={!waistValid ? tr("Medida inválida", "Invalid measurement") : null}
+      />
       <div className="flex gap-2">
         {existing && (
           <Button
@@ -519,7 +729,7 @@ function WeightForm({
               del.mutate(date);
               toast({
                 message: tr("Pesaje borrado", "Weigh-in deleted"),
-                action: { label: tr("Deshacer", "Undo"), onClick: () => save.mutate({ date, weightKg: existing.weightKg, note: existing.note }) },
+                action: { label: tr("Deshacer", "Undo"), onClick: () => save.mutate({ date, weightKg: existing.weightKg, note: existing.note, fasted: existing.fasted }) },
               });
               onDone();
             }}
@@ -527,7 +737,7 @@ function WeightForm({
             <Trash size={20} />
           </Button>
         )}
-        <Button type="submit" className="flex-1" disabled={!valid} loading={save.isPending}>
+        <Button type="submit" className="flex-1" disabled={!valid || !waistValid} loading={save.isPending}>
           {existing ? tr("Guardar cambios", "Save changes") : tr("Guardar", "Save")}
         </Button>
       </div>

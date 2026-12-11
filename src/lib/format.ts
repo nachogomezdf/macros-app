@@ -32,6 +32,9 @@ export const fmtNum = (n: number) => fmt().one.format(n);
 export const fmtKg = (n: number) => fmt().kg.format(n);
 /** Gramos por kg de peso, con dos decimales: 1,76 y 1,8 se distinguen. */
 export const fmtPerKg = (n: number) => fmt().perKg.format(n);
+/** Centímetros con un decimal: 84,5. */
+export const fmtCm = (n: number) => fmt().one.format(n);
+export const fmtCmDelta = (n: number) => (Math.abs(n) < 0.05 ? fmt().one.format(0) : fmt().delta.format(Math.round(n * 10) / 10));
 export const fmtKgDelta = (n: number) => (Math.abs(n) < 0.005 ? fmt().kg.format(0) : fmt().delta.format(n));
 
 /** Acepta "76,45", "76.45", " 150 ". Devuelve null si no es un número. */

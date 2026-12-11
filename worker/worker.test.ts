@@ -8,7 +8,7 @@ import { validate } from "./lib/validate";
 import { base64UrlDecode, base64UrlEncode, hashPassword, secretsEqual, verifyPassword } from "./lib/crypto";
 import { goalForDate } from "./lib/goals";
 import { createVapidJwt } from "./services/push";
-import { creatineReminderDue, reminderDue } from "./services/reminders";
+import { creatineReminderDue, measureReminderDue, reminderDue } from "./services/reminders";
 
 describe("contraseñas", () => {
   it("hashea y verifica con PBKDF2", async () => {
@@ -149,5 +149,38 @@ describe("recordatorio de creatina", () => {
     // 18:00 en Madrid (UTC+1 en diciembre) = 17:00 UTC
     expect(creatineReminderDue(madrid, new Date("2026-12-11T17:00:00Z"))).toMatchObject({ slot: 0 });
     expect(creatineReminderDue(madrid, new Date("2026-12-11T19:00:00Z"))).toBeNull(); // 20:00 en Madrid
+  });
+});
+
+describe("recordatorio semanal de medidas", () => {
+  // 11/12/2026 es viernes (5). Montevideo es UTC−3.
+  const base = { measureReminder: true, measureReminderDay: 5, measureLastReminder: null as string | null, timezone: "America/Montevideo" };
+
+  it("llega el día elegido a las 10:00 locales y no antes", () => {
+    expect(measureReminderDue(base, new Date("2026-12-11T13:00:00Z"))).toBe("2026-12-11");
+    expect(measureReminderDue(base, new Date("2026-12-11T12:30:00Z"))).toBeNull(); // 09:30
+  });
+
+  it("deja un margen de tres horas y después se saltea", () => {
+    expect(measureReminderDue(base, new Date("2026-12-11T15:30:00Z"))).toBe("2026-12-11"); // 12:30
+    expect(measureReminderDue(base, new Date("2026-12-11T16:30:00Z"))).toBeNull(); // 13:30
+  });
+
+  it("no llega otro día de la semana", () => {
+    expect(measureReminderDue(base, new Date("2026-12-12T13:00:00Z"))).toBeNull();
+    expect(measureReminderDue({ ...base, measureReminderDay: 0 }, new Date("2026-12-13T13:00:00Z"))).toBe("2026-12-13");
+  });
+
+  it("llega una sola vez por día y solo si está activado", () => {
+    const now = new Date("2026-12-11T13:00:00Z");
+    expect(measureReminderDue({ ...base, measureLastReminder: "2026-12-11" }, now)).toBeNull();
+    expect(measureReminderDue({ ...base, measureLastReminder: "2026-12-04" }, now)).toBe("2026-12-11");
+    expect(measureReminderDue({ ...base, measureReminder: false }, now)).toBeNull();
+  });
+
+  it("usa la zona horaria del usuario", () => {
+    const madrid = { ...base, timezone: "Europe/Madrid" }; // UTC+1: 10:00 = 09:00Z
+    expect(measureReminderDue(madrid, new Date("2026-12-11T09:00:00Z"))).toBe("2026-12-11");
+    expect(measureReminderDue(madrid, new Date("2026-12-11T13:00:00Z"))).toBeNull();
   });
 });

@@ -43,7 +43,25 @@ async function request<T>(method: string, path: string, body?: unknown, signal?:
   return data as T;
 }
 
+/** Sube un archivo como cuerpo crudo (p. ej. una foto JPEG). */
+async function putBlob<T>(path: string, blob: Blob): Promise<T> {
+  const res = await fetch(`/api${path}`, {
+    method: "PUT",
+    credentials: "same-origin",
+    headers: { "content-type": blob.type || "application/octet-stream", "x-lang": getLang() },
+    body: blob,
+  });
+  const text = await res.text();
+  const data = text ? (JSON.parse(text) as unknown) : undefined;
+  if (!res.ok) {
+    const err = (data as ApiErrorBody | undefined)?.error;
+    throw new ApiError(res.status, err?.code ?? "http_error", err?.message ?? `Error ${res.status}`, err?.fields);
+  }
+  return data as T;
+}
+
 export const api = {
+  putBlob,
   get: <T>(path: string, signal?: AbortSignal) => request<T>("GET", path, undefined, signal),
   post: <T>(path: string, body?: unknown) => request<T>("POST", path, body ?? {}),
   put: <T>(path: string, body: unknown) => request<T>("PUT", path, body),

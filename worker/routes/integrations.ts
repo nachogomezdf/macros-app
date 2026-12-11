@@ -131,7 +131,7 @@ export const pushRoutes = new Hono<AppEnv>()
     const body: PushNoticeResponse =
       kind === "creatine"
         ? { kind: "creatine", slot: Number(slot) || 0 }
-        : kind === "weigh" || kind === "test"
+        : kind === "weigh" || kind === "measure" || kind === "test"
           ? { kind, slot: null }
           : { kind: null, slot: null };
     return c.json(body, 200, { "cache-control": "no-store" });

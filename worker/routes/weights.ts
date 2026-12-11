@@ -27,17 +27,17 @@ export const weightRoutes = new Hono<AppEnv>()
 
   /** Un registro por día: si ya existe, se reemplaza. */
   .put("/:date", validate("json", weightPutSchema), async (c) => {
-    const { weightKg, note } = c.req.valid("json");
+    const { weightKg, note, fasted } = c.req.valid("json");
     const date = dateParam(c.req.param("date"));
     const userId = c.get("userId");
     const now = Date.now();
     const [saved] = await c
       .get("db")
       .insert(schema.weightEntries)
-      .values({ id: crypto.randomUUID(), userId, date, weightKg, note, createdAt: now, updatedAt: now })
+      .values({ id: crypto.randomUUID(), userId, date, weightKg, note, fasted, createdAt: now, updatedAt: now })
       .onConflictDoUpdate({
         target: [schema.weightEntries.userId, schema.weightEntries.date],
-        set: { weightKg, note, updatedAt: now },
+        set: { weightKg, note, fasted, updatedAt: now },
       })
       .returning();
     return c.json(toWeight(saved));

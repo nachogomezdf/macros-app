@@ -15,6 +15,7 @@ import { foodRoutes } from "./routes/foods";
 import { exportRoutes, labelRoutes, offRoutes, pushRoutes } from "./routes/integrations";
 import { dayRoutes, entryRoutes } from "./routes/log";
 import { meRoutes } from "./routes/me";
+import { exerciseRoutes, liftRoutes, measurementRoutes, photoRoutes } from "./routes/progress";
 import { templateRoutes } from "./routes/templates";
 import { weightRoutes } from "./routes/weights";
 import { sendDueReminders } from "./services/reminders";
@@ -37,6 +38,10 @@ const protectedPrefixes = [
   "/entries",
   "/templates",
   "/weights",
+  "/measurements",
+  "/exercises",
+  "/lifts",
+  "/photos",
   "/label",
   "/off",
   "/push",
@@ -56,6 +61,10 @@ app.route("/days", dayRoutes);
 app.route("/entries", entryRoutes);
 app.route("/templates", templateRoutes);
 app.route("/weights", weightRoutes);
+app.route("/measurements", measurementRoutes);
+app.route("/exercises", exerciseRoutes);
+app.route("/lifts", liftRoutes);
+app.route("/photos", photoRoutes);
 app.route("/label", labelRoutes);
 app.route("/off", offRoutes);
 app.route("/push", pushRoutes);

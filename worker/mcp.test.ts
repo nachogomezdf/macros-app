@@ -50,9 +50,69 @@ describe("MCP", () => {
     ];
     const r = (await callTool("get_weights", { from: "2026-11-30" }, fakeApi({ "GET /me": me, "GET /weights": weights }).call)) as any;
     expect(r.result.structuredContent.weekly).toEqual([
-      { weekStart: "2026-11-30", averageKg: 79.5, weighIns: 2 },
-      { weekStart: "2026-12-07", averageKg: 78, weighIns: 1 },
+      { weekStart: "2026-11-30", averageKg: 79.5, weighIns: 2, excludedWeighIns: 0 },
+      { weekStart: "2026-12-07", averageKg: 78, weighIns: 1, excludedWeighIns: 0 },
     ]);
+  });
+
+  it("get_weights deja afuera de la media los pesajes que no son en ayunas", async () => {
+    const weights = [
+      { date: "2026-11-30", weightKg: 80, note: null, fasted: true },
+      { date: "2026-12-01", weightKg: 83, note: "después de comer", fasted: false },
+    ];
+    const r = (await callTool("get_weights", { from: "2026-11-30" }, fakeApi({ "GET /me": me, "GET /weights": weights }).call)) as any;
+    expect(r.result.structuredContent.weekly).toEqual([{ weekStart: "2026-11-30", averageKg: 80, weighIns: 1, excludedWeighIns: 1 }]);
+  });
+
+  it("lista las herramientas de progreso", () => {
+    const names = listTools().map((t) => t.name);
+    for (const n of ["get_measurements", "get_lifts", "get_progress_summary", "log_measurement", "log_lift"]) expect(names).toContain(n);
+    expect(listTools().find((t) => t.name === "get_progress_summary")!.inputSchema).toMatchObject({ type: "object" });
+  });
+
+  it("log_measurement guarda la cintura por defecto, en la fecha pedida", async () => {
+    const api = fakeApi({ "GET /me": me, "PUT /measurements/2026-12-07/waist": { date: "2026-12-07", type: "waist", valueCm: 84.5 } });
+    const r = (await callTool("log_measurement", { valueCm: 84.5, date: "2026-12-07" }, api.call)) as any;
+    expect(r.result.isError).toBeUndefined();
+    expect(api.calls.some((c) => c.startsWith("PUT /measurements/2026-12-07/waist") && c.includes('"valueCm":84.5'))).toBe(true);
+  });
+
+  it("log_measurement rechaza valores fuera de rango", async () => {
+    const r = (await callTool("log_measurement", { valueCm: 5 }, fakeApi({ "GET /me": me }).call)) as any;
+    expect(r.result.isError).toBe(true);
+  });
+
+  it("log_lift busca el ejercicio por parte del nombre y pasa el id", async () => {
+    const exercises = [
+      { id: "ex-1", name: "Press de banca", isKey: true, sortOrder: 0 },
+      { id: "ex-2", name: "Sentadilla con barra", isKey: true, sortOrder: 1 },
+    ];
+    const api = fakeApi({ "GET /me": me, "GET /exercises": exercises, "PUT /lifts": { id: "l1", e1rmKg: 80 } });
+    const r = (await callTool("log_lift", { exercise: "banca", weightKg: 60, reps: 10, date: "2026-12-07" }, api.call)) as any;
+    expect(r.result.structuredContent.exercise).toBe("Press de banca");
+    expect(api.calls.find((c) => c.startsWith("PUT /lifts"))).toContain('"exerciseId":"ex-1"');
+  });
+
+  it("log_lift avisa qué ejercicios hay cuando no encuentra el nombre", async () => {
+    const exercises = [{ id: "ex-1", name: "Press de banca", isKey: true, sortOrder: 0 }];
+    const r = (await callTool("log_lift", { exercise: "dominadas", weightKg: 10, reps: 5 }, fakeApi({ "GET /me": me, "GET /exercises": exercises }).call)) as any;
+    expect(r.result.isError).toBe(true);
+    expect(r.result.content[0].text).toContain("Press de banca");
+  });
+
+  it("get_progress_summary arma el resumen con una llamada por fuente de datos", async () => {
+    const api = fakeApi({
+      "GET /me": me,
+      "GET /weights": [],
+      "GET /measurements": [],
+      "GET /lifts": [],
+      "GET /exercises": [],
+      "GET /days": { days: [] },
+      "GET /photos": { enabled: true, photos: [] },
+    });
+    const r = (await callTool("get_progress_summary", { weeks: 3 }, api.call)) as any;
+    expect(r.result.structuredContent.weeks).toHaveLength(3);
+    expect(r.result.structuredContent.weeks.at(-1).current).toBe(true);
   });
 
   it("add_quick_entry usa hoy si no hay fecha y valida argumentos", async () => {

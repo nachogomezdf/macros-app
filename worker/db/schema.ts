@@ -5,6 +5,8 @@
 import { sql } from "drizzle-orm";
 import { index, integer, primaryKey, real, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
 import { MEALS } from "../../shared/nutrition";
+import { MEASURE_TYPES } from "../../shared/progress";
+import { PHOTO_POSES } from "../../shared/photos";
 
 const timestamps = {
   createdAt: integer("created_at").notNull(),
@@ -104,6 +106,12 @@ export const userSettings = sqliteTable("user_settings", {
   creatineLastReminder: text("creatine_last_reminder"),
   /** Tipo del último push mandado: el service worker lo consulta para saber qué texto mostrar. */
   lastPushKind: text("last_push_kind"),
+  /** Aviso semanal para medirse (cintura) y sacar las fotos de progreso. */
+  measureReminder: integer("measure_reminder", { mode: "boolean" }).notNull().default(false),
+  /** Día de la semana del aviso: 0 = domingo … 6 = sábado. */
+  measureReminderDay: integer("measure_reminder_day").notNull().default(0),
+  /** Fecha del último aviso de medidas mandado: evita repetirlo el mismo día. */
+  measureLastReminder: text("measure_last_reminder"),
   updatedAt: integer("updated_at").notNull(),
 });
 
@@ -256,9 +264,84 @@ export const weightEntries = sqliteTable(
     date: text("date").notNull(),
     weightKg: real("weight_kg").notNull(),
     note: text("note"),
+    /** En ayunas: solo estos pesajes entran en la media semanal y las tendencias. */
+    fasted: integer("fasted", { mode: "boolean" }).notNull().default(true),
     ...timestamps,
   },
   (t) => [uniqueIndex("weight_entries_user_date_uq").on(t.userId, t.date)],
+);
+
+/** Medidas corporales en cm. Una por fecha y tipo: si ya hay, se reemplaza (como el peso). */
+export const measurements = sqliteTable(
+  "measurements",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    date: text("date").notNull(),
+    type: text("type", { enum: MEASURE_TYPES }).notNull(),
+    valueCm: real("value_cm").notNull(),
+    note: text("note"),
+    createdAt: integer("created_at").notNull(),
+  },
+  (t) => [uniqueIndex("measurements_user_date_type_uq").on(t.userId, t.date, t.type)],
+);
+
+/** Catálogo de ejercicios del usuario; los "clave" salen en el resumen de fuerza. */
+export const exercises = sqliteTable(
+  "exercises",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    isKey: integer("is_key", { mode: "boolean" }).notNull().default(false),
+    sortOrder: integer("sort_order").notNull().default(0),
+    createdAt: integer("created_at").notNull(),
+  },
+  (t) => [uniqueIndex("exercises_user_name_uq").on(t.userId, t.name)],
+);
+
+/** Mejor serie de cada ejercicio por día (no es un registro completo del entrenamiento). */
+export const lifts = sqliteTable(
+  "lifts",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    date: text("date").notNull(),
+    exerciseId: text("exercise_id")
+      .notNull()
+      .references(() => exercises.id, { onDelete: "cascade" }),
+    /** Peso total, barra incluida. */
+    weightKg: real("weight_kg").notNull(),
+    reps: integer("reps").notNull(),
+    rir: integer("rir"),
+    note: text("note"),
+    createdAt: integer("created_at").notNull(),
+  },
+  (t) => [uniqueIndex("lifts_user_date_exercise_uq").on(t.userId, t.date, t.exerciseId)],
+);
+
+/** Fotos de progreso: el archivo vive en un bucket privado (R2), acá solo su ruta. */
+export const progressPhotos = sqliteTable(
+  "progress_photos",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    date: text("date").notNull(),
+    pose: text("pose", { enum: PHOTO_POSES }).notNull(),
+    storagePath: text("storage_path").notNull(),
+    /** Peso del día, copiado del pesaje si existía al sacar la foto. */
+    weightKg: real("weight_kg"),
+    createdAt: integer("created_at").notNull(),
+  },
+  (t) => [uniqueIndex("progress_photos_user_date_pose_uq").on(t.userId, t.date, t.pose)],
 );
 
 export const pushSubscriptions = sqliteTable(
@@ -301,3 +384,7 @@ export type EntryRow = typeof logEntries.$inferSelect;
 export type TemplateRow = typeof mealTemplates.$inferSelect;
 export type TemplateItemRow = typeof mealTemplateItems.$inferSelect;
 export type WeightRow = typeof weightEntries.$inferSelect;
+export type MeasurementRow = typeof measurements.$inferSelect;
+export type ExerciseRow = typeof exercises.$inferSelect;
+export type LiftRow = typeof lifts.$inferSelect;
+export type PhotoRow = typeof progressPhotos.$inferSelect;

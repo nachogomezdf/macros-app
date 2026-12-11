@@ -5,6 +5,8 @@ import { LANGS, type Lang } from "./i18n";
 import { z } from "zod";
 import { type ISODate, isISODate, isValidTimeZone, parseTimeOfDay, type WeekStart } from "./dates";
 import type { FoodSource } from "./food-draft";
+import { PHOTO_POSES, type PhotoPose } from "./photos";
+import { MEASURE_TYPES, type MeasureType } from "./progress";
 import { type FoodBasis, type Macros, type Meal, MEALS, type QuantityUnit } from "./nutrition";
 import type { WeighMode } from "./weight";
 
@@ -78,6 +80,8 @@ export const settingsPatchSchema = z
     reminderEnabled: z.boolean(),
     reminderTime: z.string().refine((v) => parseTimeOfDay(v) != null, "Hora inválida (HH:MM)"),
     creatineReminder: z.boolean(),
+    measureReminder: z.boolean(),
+    measureReminderDay: z.number().int().min(0).max(6),
     language: z.enum(LANGS),
   })
   .partial();
@@ -262,7 +266,45 @@ export const templateLogSchema = z.object({
 export const weightPutSchema = z.object({
   weightKg: z.number().min(20).max(400),
   note: optionalText(80),
+  /** En ayunas (por defecto sí): los que no, quedan afuera de la media semanal. */
+  fasted: z.boolean().default(true),
 });
+
+// ---------------------------------------------------------------------------
+// Medidas, fuerza y fotos de progreso
+// ---------------------------------------------------------------------------
+
+export const measureTypeSchema = z.enum(MEASURE_TYPES);
+
+export const measurementPutSchema = z.object({
+  valueCm: z.number().min(10).max(300),
+  note: optionalText(80),
+});
+
+export const exerciseCreateSchema = z.object({
+  name: z.string().trim().min(1).max(60),
+  isKey: z.boolean().default(false),
+});
+
+export const exercisePatchSchema = z
+  .object({
+    name: z.string().trim().min(1).max(60),
+    isKey: z.boolean(),
+    sortOrder: z.number().int().min(0).max(1000),
+  })
+  .partial();
+
+/** Mejor serie del día de un ejercicio: si ya había una ese día, se reemplaza. */
+export const liftPutSchema = z.object({
+  date: isoDate,
+  exerciseId: idSchema,
+  weightKg: z.number().min(0).max(700),
+  reps: z.number().int().min(1).max(100),
+  rir: z.number().int().min(0).max(5).nullish().transform((v) => v ?? null),
+  note: optionalText(120),
+});
+
+export const photoPoseSchema = z.enum(PHOTO_POSES);
 
 // ---------------------------------------------------------------------------
 // Etiqueta (IA) y push
@@ -319,6 +361,10 @@ export interface SettingsDTO {
   reminderEnabled: boolean;
   reminderTime: string;
   creatineReminder: boolean;
+  /** Aviso semanal para medirse y sacar fotos. */
+  measureReminder: boolean;
+  /** Día del aviso: 0 = domingo … 6 = sábado. */
+  measureReminderDay: number;
   language: Lang;
 }
 
@@ -389,6 +435,48 @@ export interface WeightDTO {
   date: ISODate;
   weightKg: number;
   note: string | null;
+  /** En ayunas: solo estos pesajes entran en la media semanal. */
+  fasted: boolean;
+}
+
+export interface MeasurementDTO {
+  id: string;
+  date: ISODate;
+  type: MeasureType;
+  valueCm: number;
+  note: string | null;
+}
+
+export interface ExerciseDTO {
+  id: string;
+  name: string;
+  isKey: boolean;
+  sortOrder: number;
+}
+
+export interface LiftDTO {
+  id: string;
+  date: ISODate;
+  exerciseId: string;
+  weightKg: number;
+  reps: number;
+  rir: number | null;
+  note: string | null;
+  /** 1RM estimado (Epley), redondeado a 0,5 kg. */
+  e1rmKg: number;
+}
+
+export interface PhotoDTO {
+  id: string;
+  date: ISODate;
+  pose: PhotoPose;
+  weightKg: number | null;
+}
+
+export interface PhotosResponse {
+  /** El servidor tiene dónde guardar las fotos (bucket privado configurado). */
+  enabled: boolean;
+  photos: PhotoDTO[];
 }
 
 export interface DayTotalsDTO {
@@ -449,7 +537,7 @@ export interface AppPasswordCreated extends AppPasswordDTO {
 
 /** Qué texto mostrar para el último push (el push en sí viaja vacío). */
 export interface PushNoticeResponse {
-  kind: "weigh" | "creatine" | "test" | null;
+  kind: "weigh" | "creatine" | "measure" | "test" | null;
   /** Turno del aviso de creatina: 0 = 18:00, 1 = 22:00, 2 = 23:50. */
   slot: number | null;
 }
