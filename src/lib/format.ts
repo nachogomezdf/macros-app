@@ -10,6 +10,7 @@ function makeFormatters(loc: string) {
     int: new Intl.NumberFormat(loc, { maximumFractionDigits: 0 }),
     one: new Intl.NumberFormat(loc, { maximumFractionDigits: 1 }),
     kg: new Intl.NumberFormat(loc, { minimumFractionDigits: 1, maximumFractionDigits: 2 }),
+    perKg: new Intl.NumberFormat(loc, { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
     delta: new Intl.NumberFormat(loc, { minimumFractionDigits: 1, maximumFractionDigits: 2, signDisplay: "exceptZero" }),
   };
 }
@@ -29,6 +30,8 @@ export const fmtKcal = (n: number) => fmt().int.format(Math.round(n));
 export const fmtG = (n: number) => (Math.abs(n) < 10 ? fmt().one.format(n) : fmt().int.format(Math.round(n)));
 export const fmtNum = (n: number) => fmt().one.format(n);
 export const fmtKg = (n: number) => fmt().kg.format(n);
+/** Gramos por kg de peso, con dos decimales: 1,76 y 1,8 se distinguen. */
+export const fmtPerKg = (n: number) => fmt().perKg.format(n);
 export const fmtKgDelta = (n: number) => (Math.abs(n) < 0.005 ? fmt().kg.format(0) : fmt().delta.format(n));
 
 /** Acepta "76,45", "76.45", " 150 ". Devuelve null si no es un número. */

@@ -214,17 +214,24 @@ export const TOOLS: Record<string, Tool> = {
   }),
 
   list_templates: tool({
-    description: "Comidas guardadas (plantillas con varios alimentos) con su id.",
+    description:
+      "Comidas guardadas y platos preparados, con su id, ingredientes y 'servings' (porciones que rinde; los ingredientes son los del plato entero).",
     input: z.object({}),
     readOnly: true,
     run: (_, api) => api.req("GET", "/templates"),
   }),
 
   log_template: tool({
-    description: "Carga una comida guardada completa en una comida del día.",
-    input: z.object({ templateId: z.string().min(1), meal, date: date.optional() }),
-    run: async ({ templateId, meal, date }, api) =>
-      api.req("POST", `/templates/${encodeURIComponent(templateId)}/log`, { meal, date: await api.day(date) }),
+    description:
+      "Carga una comida guardada en una comida del día. En un plato que rinde varias porciones, 'portions' dice cuántas se comen (por defecto 1): los ingredientes se cargan escalados.",
+    input: z.object({
+      templateId: z.string().min(1),
+      meal,
+      date: date.optional(),
+      portions: z.number().positive().max(200).default(1),
+    }),
+    run: async ({ templateId, meal, date, portions }, api) =>
+      api.req("POST", `/templates/${encodeURIComponent(templateId)}/log`, { meal, portions, date: await api.day(date) }),
   }),
 
   get_weights: tool({

@@ -1,7 +1,8 @@
-// Recordatorio diario de pesaje (cron cada 15 minutos).
+// Recordatorios por push (cron cada 5 minutos): pesaje diario y creatina.
 
 import { and, eq, sql } from "drizzle-orm";
 import { dateInTimeZone, type ISODate, minutesInTimeZone, parseTimeOfDay } from "../../shared/dates";
+import { CREATINE_SLOTS } from "../../shared/reminders";
 import { createDb, type Database, schema } from "../db/client";
 import type { SettingsRow } from "../db/schema";
 import { sendEmptyPush, type VapidConfig, vapidConfig } from "./push";
@@ -24,8 +25,33 @@ export function reminderDue(
   return minutes >= target && minutes < target + WINDOW_MINUTES ? today : null;
 }
 
-/** Manda un push a todas las suscripciones del usuario y limpia las que murieron. */
-export async function pushToUser(db: Database, config: VapidConfig, userId: string) {
+/**
+ * Ventana después de cada turno de creatina en la que todavía se manda. Cubre un cron
+ * que se saltee una vuelta, sin llegar al turno siguiente.
+ */
+const CREATINE_WINDOW_MINUTES = 14;
+
+/** ¿Toca un aviso de creatina ahora? Devuelve el turno y su clave ("fecha:turno") para no repetirlo. */
+export function creatineReminderDue(
+  s: Pick<SettingsRow, "creatineReminder" | "creatineLastReminder" | "timezone">,
+  now: Date,
+): { slot: number; today: ISODate; key: string } | null {
+  if (!s.creatineReminder) return null;
+  const today = dateInTimeZone(s.timezone, now);
+  const minutes = minutesInTimeZone(s.timezone, now);
+  const slot = CREATINE_SLOTS.findIndex((start) => minutes >= start && minutes < start + CREATINE_WINDOW_MINUTES);
+  if (slot < 0) return null;
+  const key = `${today}:${slot}`;
+  return s.creatineLastReminder === key ? null : { slot, today, key };
+}
+
+/**
+ * Manda un push a todas las suscripciones del usuario y limpia las que murieron.
+ * El push viaja vacío: `kind` queda guardado y el service worker lo consulta para
+ * saber qué texto mostrar.
+ */
+export async function pushToUser(db: Database, config: VapidConfig, userId: string, kind: string) {
+  await db.update(schema.userSettings).set({ lastPushKind: kind }).where(eq(schema.userSettings.userId, userId));
   const subs = await db.select().from(schema.pushSubscriptions).where(eq(schema.pushSubscriptions.userId, userId));
   let sent = 0;
   for (const sub of subs) {
@@ -69,12 +95,45 @@ export async function sendDueReminders(env: Env, now: Date = new Date()) {
       .limit(1);
 
     if (!weighed) {
-      const { sent, total } = await pushToUser(db, config, settings.userId);
+      const { sent, total } = await pushToUser(db, config, settings.userId, "weigh");
       console.log(JSON.stringify({ message: "weigh-in reminder", userId: settings.userId, sent, total }));
     }
     await db
       .update(schema.userSettings)
       .set({ reminderLastSentDate: today })
       .where(eq(schema.userSettings.userId, settings.userId));
+  }
+
+  await sendCreatineReminders(env, now);
+}
+
+/** Avisos de creatina (18:00, 22:00 y 23:50 locales) a quien todavía no la marcó ese día. */
+export async function sendCreatineReminders(env: Env, now: Date = new Date()) {
+  const config = vapidConfig(env);
+  if (!config) return;
+  const db = createDb(env.DB);
+
+  const candidates = await db.select().from(schema.userSettings).where(eq(schema.userSettings.creatineReminder, true));
+  for (const settings of candidates) {
+    const due = creatineReminderDue(settings, now);
+    if (!due) continue;
+
+    const [done] = await db
+      .select({ key: schema.dailyChecks.key })
+      .from(schema.dailyChecks)
+      .where(
+        and(
+          eq(schema.dailyChecks.userId, settings.userId),
+          eq(schema.dailyChecks.date, due.today),
+          eq(schema.dailyChecks.key, "creatine"),
+        ),
+      )
+      .limit(1);
+    if (done) continue;
+
+    // Se marca antes de mandar: si el envío tarda, la vuelta siguiente del cron no lo repite.
+    await db.update(schema.userSettings).set({ creatineLastReminder: due.key }).where(eq(schema.userSettings.userId, settings.userId));
+    const { sent, total } = await pushToUser(db, config, settings.userId, `creatine:${due.slot}`);
+    console.log(JSON.stringify({ message: "creatine reminder", userId: settings.userId, slot: due.slot, sent, total }));
   }
 }

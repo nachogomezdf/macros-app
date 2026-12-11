@@ -32,6 +32,7 @@ export const toSettings = (s: SettingsRow): SettingsDTO => ({
   dailySince: s.dailySince,
   reminderEnabled: s.reminderEnabled,
   reminderTime: s.reminderTime,
+  creatineReminder: s.creatineReminder,
   language: s.language,
 });
 
@@ -98,6 +99,7 @@ export const toTemplate = (t: TemplateRow, items: TemplateItemRow[]): MealTempla
   id: t.id,
   name: t.name,
   meal: t.meal,
+  servings: t.servings,
   useCount: t.useCount,
   lastUsedAt: t.lastUsedAt,
   items: items.sort((a, b) => a.sortOrder - b.sortOrder).map(toTemplateItem),

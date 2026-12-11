@@ -98,6 +98,12 @@ export const userSettings = sqliteTable("user_settings", {
   reminderTime: text("reminder_time").notNull().default("08:00"),
   reminderLastSentDate: text("reminder_last_sent_date"),
   language: text("language", { enum: ["es", "en"] }).notNull().default("es"),
+  /** Avisos a las 18:00, 22:00 y 23:50 si todavía no se marcó la creatina. */
+  creatineReminder: integer("creatine_reminder", { mode: "boolean" }).notNull().default(false),
+  /** Último aviso de creatina mandado, "AAAA-MM-DD:n" (n = turno 0, 1 o 2): evita repetirlo. */
+  creatineLastReminder: text("creatine_last_reminder"),
+  /** Tipo del último push mandado: el service worker lo consulta para saber qué texto mostrar. */
+  lastPushKind: text("last_push_kind"),
   updatedAt: integer("updated_at").notNull(),
 });
 
@@ -196,6 +202,8 @@ export const mealTemplates = sqliteTable(
       .references(() => users.id, { onDelete: "cascade" }),
     name: text("name").notNull(),
     meal: text("meal", { enum: MEALS }),
+    /** Porciones que rinde (10 burritos = 10). Los ingredientes son los del plato entero. */
+    servings: real("servings").notNull().default(1),
     useCount: integer("use_count").notNull().default(0),
     lastUsedAt: integer("last_used_at"),
     ...timestamps,

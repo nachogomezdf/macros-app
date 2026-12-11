@@ -1,6 +1,6 @@
 /// <reference lib="webworker" />
-// Service worker: app disponible sin conexión (precache), recordatorio de pesaje
-// (push sin contenido: el texto vive acá) y apertura al tocar la notificación.
+// Service worker: app disponible sin conexión (precache), recordatorios de pesaje y
+// creatina (push sin contenido: el texto vive acá) y apertura al tocar la notificación.
 
 import { cleanupOutdatedCaches, createHandlerBoundToURL, precacheAndRoute } from "workbox-precaching";
 import { NavigationRoute, registerRoute } from "workbox-routing";
@@ -71,17 +71,66 @@ async function savedLang(): Promise<"es" | "en"> {
   }
 }
 
+/** Qué avisar: el push viaja vacío, así que se le pregunta al servidor cuál fue el último. */
+async function noticeKind(): Promise<{ kind: string | null; slot: number | null }> {
+  try {
+    const res = await fetch("/api/push/notice", { cache: "no-store", credentials: "same-origin", signal: AbortSignal.timeout(4000) });
+    if (res.ok) return await res.json();
+  } catch {
+    // Sin conexión o sin sesión: se muestra un aviso genérico.
+  }
+  return { kind: null, slot: null };
+}
+
+const CREATINE_TEXT = {
+  es: [
+    ["¿Tomaste la creatina?", "Todavía no la marcaste hoy."],
+    ["Creatina pendiente", "Son las 22:00 y todavía no la marcaste."],
+    ["Última llamada: creatina", "Quedan 10 minutos del día para marcarla."],
+  ],
+  en: [
+    ["Did you take your creatine?", "You haven't checked it off today."],
+    ["Creatine still pending", "It's 10 PM and it isn't checked off yet."],
+    ["Last call: creatine", "10 minutes left in the day to check it off."],
+  ],
+} as const;
+
 self.addEventListener("push", (event) => {
   event.waitUntil(
-    savedLang().then((lang) =>
-    self.registration.showNotification(lang === "en" ? "Did you weigh yourself today?" : "¿Te pesaste hoy?", {
-      body: lang === "en" ? "Log your weight (ideally before eating)." : "Registrá tu peso (mejor en ayunas).",
-      tag: "weigh-reminder",
-      icon: "/pwa-192x192.png",
-      badge: "/pwa-64x64.png",
-      data: { url: "/peso?registrar=1" },
-    }),
-    ),
+    (async () => {
+      const [lang, notice] = await Promise.all([savedLang(), noticeKind()]);
+      const en = lang === "en";
+      const common = { icon: "/pwa-192x192.png", badge: "/pwa-64x64.png" };
+      if (notice.kind === "creatine") {
+        const [title, body] = CREATINE_TEXT[lang][Math.min(Math.max(notice.slot ?? 0, 0), 2)];
+        // Mismo "tag": cada aviso reemplaza al anterior, y vuelve a sonar.
+        // (`renotify` existe en los navegadores pero falta en los tipos de TypeScript.)
+        const options: NotificationOptions & { renotify?: boolean } = { ...common, body, tag: "creatine-reminder", renotify: true, data: { url: "/" } };
+        await self.registration.showNotification(title, options);
+      } else if (notice.kind === "weigh") {
+        await self.registration.showNotification(en ? "Did you weigh yourself today?" : "¿Te pesaste hoy?", {
+          ...common,
+          body: en ? "Log your weight (ideally before eating)." : "Registrá tu peso (mejor en ayunas).",
+          tag: "weigh-reminder",
+          data: { url: "/peso?registrar=1" },
+        });
+      } else if (notice.kind === "test") {
+        await self.registration.showNotification(en ? "Notifications are on" : "Las notificaciones funcionan", {
+          ...common,
+          body: en ? "This is how your reminders will look." : "Así se van a ver tus recordatorios.",
+          tag: "test-notification",
+          data: { url: "/" },
+        });
+      } else {
+        // Sin saber cuál era (sin conexión o sin sesión): igual hay que mostrar algo.
+        await self.registration.showNotification("Macros", {
+          ...common,
+          body: en ? "You have a pending reminder." : "Tenés un recordatorio pendiente.",
+          tag: "macros-reminder",
+          data: { url: "/" },
+        });
+      }
+    })(),
   );
 });
 

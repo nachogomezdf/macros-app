@@ -2,18 +2,19 @@
 // cantidad usada), comidas guardadas, escanear código, foto de etiqueta, alimento
 // nuevo o carga rápida.
 
-import { Camera, Globe, LoaderCircle, Plus, ScanBarcode, Star, Trash, Zap } from "lucide-react";
+import { Camera, Globe, LoaderCircle, Pencil, Plus, ScanBarcode, Star, Trash, Zap } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { flushSync } from "react-dom";
 import type { FoodDraft, FoodDTO, MealTemplateDTO } from "../../shared/api";
 import type { ISODate } from "../../shared/dates";
-import { defaultQuantity, type Meal, macrosFor, type QuantityUnit, sumMacros } from "../../shared/nutrition";
+import { portionFactor, scaleQuantity } from "../../shared/dish";
+import { defaultQuantity, type Meal, macrosFor, type QuantityUnit, scaleMacros, sumMacros } from "../../shared/nutrition";
 import { MacroLine } from "../charts/MacroMeter";
 import { Sheet } from "../components/Sheet";
 import { useToast } from "../components/Toast";
-import { AddButton, Button, EmptyState, IconTile, Roll, SearchField, Segmented, Spinner } from "../components/ui";
+import { AddButton, Button, Chip, EmptyState, Field, IconTile, Roll, SearchField, Segmented, Spinner } from "../components/ui";
 import { api, errorMessage } from "../lib/api";
-import { fmtKcal, fmtQuantity, normalizeText, pluralize } from "../lib/format";
+import { fmtKcal, fmtNum, fmtQuantity, normalizeText, parseDecimal, pluralize, toInputValue } from "../lib/format";
 import {
   useAddEntry,
   useDeleteEntries,
@@ -25,6 +26,7 @@ import {
 } from "../lib/queries";
 import { type GenericFood, searchGenericFoods } from "../../shared/generic-foods";
 import { GenericRow, genericDefault, genericToInput, OffSearchSheet, useGenericFoods } from "./foodDatabase";
+import { DishEditorSheet } from "./DishEditor";
 import { FoodEditorSheet, type FoodEditorInitial, Notice } from "./FoodEditor";
 import { useLabelReader } from "./labelPhoto";
 import { MealPicker } from "./MealPicker";
@@ -43,6 +45,7 @@ type Sub =
   | { kind: "lookup"; barcode: string }
   | { kind: "notFound"; barcode: string; error?: string }
   | { kind: "template"; template: MealTemplateDTO }
+  | { kind: "dish"; template: MealTemplateDTO | null }
   | { kind: "offSearch"; query: string }
   | null;
 
@@ -204,16 +207,17 @@ export function AddFlow({
     });
   }
 
-  function addTemplate(template: MealTemplateDTO) {
-    const kcal = sumMacros(template.items).kcal;
-    const promise = logTemplate.mutateAsync({ template, date, meal });
+  /** Carga la comida guardada; en un plato, `portions` porciones (una por defecto). */
+  function addTemplate(template: MealTemplateDTO, portions = 1) {
+    const kcal = sumMacros(template.items).kcal * portionFactor(template.servings, portions);
+    const promise = logTemplate.mutateAsync({ template, date, meal, portions });
     promise.catch((e) => {
       bump(kcal, -1);
       toast({ message: errorMessage(e), tone: "error" });
     });
     bump(kcal);
     toast({
-      message: `${template.name} → ${mealLabel(meal)}`,
+      message: `${template.name}${template.servings > 1 ? ` · ${portionsText(portions)}` : ""} → ${mealLabel(meal)}`,
       action: {
         label: tr("Deshacer", "Undo"),
         onClick: () => {
@@ -394,21 +398,31 @@ export function AddFlow({
             )
           ) : templates.isPending ? (
             <Spinner />
-          ) : templateList.length === 0 ? (
-            <EmptyState title={tr("Sin comidas guardadas", "No saved meals")}>
-              {tr("Desde Comidas, en el menú de cada comida, elegí “Guardar como comida guardada” para cargarla entera en un toque.", "In Meals, open a meal’s menu and choose “Save as saved meal” to log it whole with one tap.")}
-            </EmptyState>
           ) : (
-            <ul className="-mx-4">
-              {templateList.map((t) => (
-                <TemplateRow
-                  key={t.id}
-                  template={t}
-                  onOpen={() => setSub({ kind: "template", template: t })}
-                  onAdd={() => addTemplate(t)}
-                />
-              ))}
-            </ul>
+            <div className="space-y-3">
+              <Button variant="secondary" className="w-full" onClick={() => setSub({ kind: "dish", template: null })}>
+                <Plus size={20} strokeWidth={2.5} /> {tr("Armar plato con ingredientes", "Build a dish from ingredients")}
+              </Button>
+              {templateList.length === 0 ? (
+                <EmptyState title={tokens.length ? tr("No encontré esa comida", "No matching saved meal") : tr("Sin comidas guardadas", "No saved meals")}>
+                  {tr(
+                    "Armá un plato (por ejemplo 10 burritos) y cargá una porción en un toque, o guardá una comida desde su menú en Comidas.",
+                    "Build a dish (say 10 burritos) and log one serving with a tap, or save a meal from its menu in Meals.",
+                  )}
+                </EmptyState>
+              ) : (
+                <ul className="-mx-4">
+                  {templateList.map((t) => (
+                    <TemplateRow
+                      key={t.id}
+                      template={t}
+                      onOpen={() => setSub({ kind: "template", template: t })}
+                      onAdd={() => addTemplate(t)}
+                    />
+                  ))}
+                </ul>
+              )}
+            </div>
           )}
         </div>
       </Sheet>
@@ -482,11 +496,14 @@ export function AddFlow({
         template={sub?.kind === "template" ? sub.template : null}
         meal={meal}
         onClose={closeSub}
-        onAdd={(t) => {
+        onEdit={(t) => setSub({ kind: "dish", template: t })}
+        onAdd={(t, portions) => {
           closeSub();
-          addTemplate(t);
+          addTemplate(t, portions);
         }}
       />
+
+      <DishEditorSheet open={sub?.kind === "dish"} onClose={closeSub} template={sub?.kind === "dish" ? sub.template : null} />
 
       <Sheet open={label.reading && sub == null} onClose={() => {}} title={tr("Leyendo la etiqueta", "Reading the label")}>
         <div className="flex items-center gap-3 py-6 text-ink-2">
@@ -553,50 +570,98 @@ function FoodRow({ food, onOpen, onAdd }: { food: FoodDTO; onOpen: () => void; o
   );
 }
 
+const portionsText = (n: number) => `${fmtNum(n)} ${n === 1 ? tr("porción", "serving") : tr("porciones", "servings")}`;
+
 function TemplateRow({ template, onOpen, onAdd }: { template: MealTemplateDTO; onOpen: () => void; onAdd: () => void }) {
-  const totals = sumMacros(template.items);
+  // El "+" carga una porción: los kcal que se muestran son los de una porción.
+  const dish = template.servings > 1;
+  const totals = scaleMacros(sumMacros(template.items), 1 / template.servings);
   return (
     <li className="flex items-center gap-1 border-b border-line pr-3 pl-4 last:border-b-0">
       <button type="button" onClick={onOpen} className="min-w-0 flex-1 py-3 text-left">
         <span className="block truncate font-semibold">{template.name}</span>
         <span className="block truncate text-sm text-ink-2">
-          {pluralize(template.items.length, tr("alimento", "food"), tr("alimentos", "foods"))} ·{" "}
-          <span className="font-semibold text-ink tabular">{fmtKcal(totals.kcal)} kcal</span>
+          {dish
+            ? `${tr("Rinde", "Makes")} ${fmtNum(template.servings)} · ${pluralize(template.items.length, tr("ingrediente", "ingredient"), tr("ingredientes", "ingredients"))} · `
+            : `${pluralize(template.items.length, tr("alimento", "food"), tr("alimentos", "foods"))} · `}
+          <span className="font-semibold text-ink tabular">
+            {fmtKcal(totals.kcal)} kcal{dish ? tr(" c/u", " each") : ""}
+          </span>
         </span>
       </button>
-      <AddButton label={tr(`Agregar ${template.name}`, `Add ${template.name}`)} onClick={onAdd} />
+      <AddButton
+        label={dish ? tr(`Agregar una porción de ${template.name}`, `Add one serving of ${template.name}`) : tr(`Agregar ${template.name}`, `Add ${template.name}`)}
+        onClick={onAdd}
+      />
     </li>
   );
 }
+
+const PORTION_CHIPS = [0.5, 1, 1.5, 2, 3];
 
 function TemplateSheet({
   template,
   meal,
   onClose,
   onAdd,
+  onEdit,
 }: {
   template: MealTemplateDTO | null;
   meal: Meal;
   onClose: () => void;
-  onAdd: (t: MealTemplateDTO) => void;
+  onAdd: (t: MealTemplateDTO, portions: number) => void;
+  onEdit: (t: MealTemplateDTO) => void;
 }) {
   const remove = useDeleteTemplate();
   const toast = useToast();
   const [confirm, setConfirm] = useState(false);
-  useEffect(() => setConfirm(false), [template?.id]);
-  const totals = template ? sumMacros(template.items) : null;
+  const [portionsText, setPortionsText] = useState("1");
+  useEffect(() => {
+    setConfirm(false);
+    setPortionsText("1");
+  }, [template?.id]);
+  const dish = (template?.servings ?? 1) > 1;
+  const parsed = parseDecimal(portionsText);
+  const portions = dish ? parsed : 1;
+  const portionsOk = portions != null && portions > 0 && portions <= 200;
+  // Lo que se va a cargar: el plato entero escalado a las porciones elegidas.
+  const factor = template && portionsOk ? portionFactor(template.servings, portions) : 1;
+  const totals = template ? scaleMacros(sumMacros(template.items), factor) : null;
   return (
     <Sheet open={template != null} onClose={onClose} title={template?.name ?? ""}>
       {template && totals && (
         <div className="space-y-4 pt-1">
+          {dish && (
+            <div className="space-y-3">
+              <Field
+                label={tr(`Porciones (el plato rinde ${fmtNum(template.servings)})`, `Servings (the dish makes ${fmtNum(template.servings)})`)}
+                inputMode="decimal"
+                autoComplete="off"
+                suffix={tr("porc.", "serv.")}
+                value={portionsText}
+                onChange={(e) => setPortionsText(e.target.value)}
+                onFocus={(e) => e.currentTarget.select()}
+                error={portionsText && !portionsOk ? tr("Poné una cantidad válida", "Enter a valid amount") : null}
+              />
+              <div className="no-scrollbar -mx-4 flex gap-2 overflow-x-auto px-4">
+                {PORTION_CHIPS.map((c) => (
+                  <Chip key={c} active={parsed === c} onClick={() => setPortionsText(toInputValue(c))}>
+                    {fmtNum(c)}
+                  </Chip>
+                ))}
+              </div>
+            </div>
+          )}
           <ul className="divide-y divide-line overflow-hidden rounded-2xl bg-raised/60">
             {template.items.map((item) => (
               <li key={item.id} className="flex items-center justify-between gap-3 px-3 py-2.5">
                 <div className="min-w-0">
                   <p className="truncate">{item.name}</p>
-                  <p className="text-sm text-ink-2">{fmtQuantity(item.quantity, item.unit)}</p>
+                  <p className="text-sm text-ink-2">
+                    {fmtQuantity(item.unit === "quick" || factor === 1 ? item.quantity : scaleQuantity(item.quantity, factor), item.unit)}
+                  </p>
                 </div>
-                <span className="font-display text-sm font-bold tabular">{fmtKcal(item.kcal)} kcal</span>
+                <span className="font-display text-sm font-bold tabular">{fmtKcal(item.kcal * factor)} kcal</span>
               </li>
             ))}
           </ul>
@@ -606,6 +671,9 @@ function TemplateSheet({
           </div>
           <Notice>{tr("Si cambiaste algún alimento, se carga con sus valores actuales.", "If you changed a food, it’s logged with its current values.")}</Notice>
           <div className="flex gap-2">
+            <Button variant="secondary" aria-label={tr("Editar", "Edit")} className="px-4" onClick={() => onEdit(template)}>
+              <Pencil size={20} />
+            </Button>
             <Button
               variant={confirm ? "danger" : "secondary"}
               aria-label={tr("Eliminar comida guardada", "Delete saved meal")}
@@ -625,7 +693,7 @@ function TemplateSheet({
               <Trash size={20} />
               {confirm && tr("¿Eliminar?", "Delete?")}
             </Button>
-            <Button className="flex-1" onClick={() => onAdd(template)}>
+            <Button className="flex-1" disabled={!portionsOk} onClick={() => portions != null && onAdd(template, portions)}>
               {tr("Cargar en", "Log to")} {mealLabel(meal)}
             </Button>
           </div>

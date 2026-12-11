@@ -28,9 +28,10 @@
   // "routes": [{ "pattern": "tu-dominio.com", "custom_domain": true }],
   // "workers_dev": true,
 
-  // Recordatorio diario de pesaje: revisa cada 15 minutos a quién le toca.
+  // Recordatorios (pesaje y creatina): revisa cada 5 minutos a quién le toca.
+  // Tiene que ser de 5 en 5 para que el aviso de las 23:50 salga a tiempo.
   "triggers": {
-    "crons": ["*/15 * * * *"]
+    "crons": ["*/5 * * * *"]
   },
 
   // Variables públicas (no secretas). Los secretos van con `wrangler secret put`:

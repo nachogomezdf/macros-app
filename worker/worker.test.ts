@@ -8,7 +8,7 @@ import { validate } from "./lib/validate";
 import { base64UrlDecode, base64UrlEncode, hashPassword, secretsEqual, verifyPassword } from "./lib/crypto";
 import { goalForDate } from "./lib/goals";
 import { createVapidJwt } from "./services/push";
-import { reminderDue } from "./services/reminders";
+import { creatineReminderDue, reminderDue } from "./services/reminders";
 
 describe("contraseñas", () => {
   it("hashea y verifica con PBKDF2", async () => {
@@ -117,5 +117,37 @@ describe("idioma de los errores", () => {
     const err = badRequest(L("Fecha inválida", "Invalid date"));
     expect(pick(err.text, "en")).toBe("Invalid date");
     expect(err.message).toBe("Fecha inválida");
+  });
+});
+
+describe("recordatorio de creatina", () => {
+  const base = { creatineReminder: true, creatineLastReminder: null, timezone: "America/Argentina/Buenos_Aires" };
+  // Buenos Aires es UTC−3: 18:00 locales = 21:00 UTC.
+  const at = (utc: string, day = 11) => creatineReminderDue(base, new Date(`2026-12-${day}T${utc}:00Z`));
+
+  it("avisa a las 18:00, 22:00 y 23:50 locales", () => {
+    expect(at("20:55")).toBeNull();
+    expect(at("21:00")).toMatchObject({ slot: 0, key: "2026-12-11:0" });
+    expect(at("21:05")).toMatchObject({ slot: 0 });
+    expect(at("21:20")).toBeNull(); // pasó la ventana del primer turno
+    // Pasada la medianoche UTC siguen siendo las noches del 11 en Buenos Aires.
+    expect(at("01:00", 12)).toMatchObject({ slot: 1, today: "2026-12-11", key: "2026-12-11:1" }); // 22:00 locales
+    expect(at("02:50", 12)).toMatchObject({ slot: 2, key: "2026-12-11:2" }); // 23:50 locales
+    expect(at("02:55", 12)).toMatchObject({ slot: 2 });
+    expect(at("03:00", 12)).toBeNull(); // 00:00 del día 12: ya no
+  });
+
+  it("no repite el mismo turno y respeta el interruptor", () => {
+    const now = new Date("2026-12-11T21:00:00Z");
+    expect(creatineReminderDue({ ...base, creatineLastReminder: "2026-12-11:0" }, now)).toBeNull();
+    expect(creatineReminderDue({ ...base, creatineLastReminder: "2026-12-10:0" }, now)).toMatchObject({ slot: 0 });
+    expect(creatineReminderDue({ ...base, creatineReminder: false }, now)).toBeNull();
+  });
+
+  it("usa la zona horaria del usuario", () => {
+    const madrid = { ...base, timezone: "Europe/Madrid" };
+    // 18:00 en Madrid (UTC+1 en diciembre) = 17:00 UTC
+    expect(creatineReminderDue(madrid, new Date("2026-12-11T17:00:00Z"))).toMatchObject({ slot: 0 });
+    expect(creatineReminderDue(madrid, new Date("2026-12-11T19:00:00Z"))).toBeNull(); // 20:00 en Madrid
   });
 });

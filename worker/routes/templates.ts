@@ -1,9 +1,13 @@
-// Comidas guardadas: combinaciones frecuentes que se cargan en un toque.
+// Comidas guardadas y platos preparados: combinaciones frecuentes que se cargan en un
+// toque. Un plato rinde varias porciones (`servings`): los ingredientes son los del
+// plato entero y al cargar N porciones se escalan por N / porciones.
 
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import type { BatchItem } from "drizzle-orm/batch";
 import { Hono } from "hono";
 import { templateCreateSchema, templateLogSchema, templatePatchSchema } from "../../shared/api";
-import { macrosFor, roundMacros } from "../../shared/nutrition";
+import { portionFactor, scaleQuantity } from "../../shared/dish";
+import { type Macros, macrosFor, roundMacros, scaleMacros } from "../../shared/nutrition";
 import { type Database, schema } from "../db/client";
 import type { TemplateItemRow, TemplateRow } from "../db/schema";
 import { chunkedInserts, runBatch } from "../lib/batch";
@@ -12,6 +16,8 @@ import { toEntry, toTemplate } from "../lib/mappers";
 import { validate } from "../lib/validate";
 import type { AppEnv } from "../types";
 import { L } from "../../shared/i18n";
+
+type ItemSpec = { foodId: string; quantity: number; unit: "g" | "serving" };
 
 async function loadTemplate(db: Database, userId: string, id: string) {
   const [template] = await db
@@ -26,6 +32,44 @@ async function loadTemplate(db: Database, userId: string, id: string) {
     .where(eq(schema.mealTemplateItems.templateId, id))
     .orderBy(asc(schema.mealTemplateItems.sortOrder));
   return { template, items };
+}
+
+async function loadFoods(db: Database, userId: string, ids: string[]) {
+  const unique = [...new Set(ids)];
+  if (unique.length === 0) return new Map<string, typeof schema.foods.$inferSelect>();
+  const foods = await db
+    .select()
+    .from(schema.foods)
+    .where(and(eq(schema.foods.userId, userId), inArray(schema.foods.id, unique)));
+  return new Map(foods.map((f) => [f.id, f]));
+}
+
+const missingFood = () => badRequest(L("Un ingrediente ya no existe entre tus alimentos", "An ingredient no longer exists among your foods"));
+const badUnit = (name: string) =>
+  badRequest(L(`No se puede usar esa unidad con ${name}`, `That unit can't be used with ${name}`));
+
+/** Ingredientes nuevos: los macros se calculan acá con el alimento, no los manda el cliente. */
+function itemRow(
+  userId: string,
+  templateId: string,
+  spec: ItemSpec,
+  food: typeof schema.foods.$inferSelect,
+  sortOrder: number,
+): TemplateItemRow {
+  const macros = macrosFor(food, spec.quantity, spec.unit);
+  if (!macros) throw badUnit(food.name);
+  return {
+    id: crypto.randomUUID(),
+    templateId,
+    userId,
+    foodId: food.id,
+    name: food.name,
+    brand: food.brand,
+    quantity: spec.quantity,
+    unit: spec.unit,
+    ...roundMacros(macros),
+    sortOrder,
+  };
 }
 
 export const templateRoutes = new Hono<AppEnv>()
@@ -49,17 +93,11 @@ export const templateRoutes = new Hono<AppEnv>()
     return c.json(templates.map((t) => toTemplate(t, byTemplate.get(t.id) ?? [])));
   })
 
-  /** Crea una comida guardada a partir de registros existentes (p. ej. el desayuno de hoy). */
+  /** Crea una comida guardada: a partir de registros existentes o con ingredientes elegidos. */
   .post("/", validate("json", templateCreateSchema), async (c) => {
     const body = c.req.valid("json");
     const db = c.get("db");
     const userId = c.get("userId");
-    const entries = await db
-      .select()
-      .from(schema.logEntries)
-      .where(and(eq(schema.logEntries.userId, userId), inArray(schema.logEntries.id, body.entryIds)))
-      .orderBy(asc(schema.logEntries.createdAt));
-    if (entries.length === 0) throw badRequest(L("No hay registros para guardar", "There are no entries to save"));
 
     const now = Date.now();
     const template: TemplateRow = {
@@ -67,30 +105,46 @@ export const templateRoutes = new Hono<AppEnv>()
       userId,
       name: body.name,
       meal: body.meal,
+      servings: body.servings,
       useCount: 0,
       lastUsedAt: null,
       createdAt: now,
       updatedAt: now,
     };
-    const items: TemplateItemRow[] = entries.map((e, i) => ({
-      id: crypto.randomUUID(),
-      templateId: template.id,
-      userId,
-      foodId: e.foodId,
-      name: e.name,
-      brand: e.brand,
-      quantity: e.quantity,
-      unit: e.unit,
-      kcal: e.kcal,
-      proteinG: e.proteinG,
-      fatG: e.fatG,
-      carbsG: e.carbsG,
-      sortOrder: i,
-    }));
-    await runBatch(db, [
-      db.insert(schema.mealTemplates).values(template),
-      ...chunkedInserts(db, schema.mealTemplateItems, items),
-    ]);
+
+    let items: TemplateItemRow[];
+    if (body.items) {
+      const foods = await loadFoods(db, userId, body.items.map((i) => i.foodId));
+      items = body.items.map((spec, i) => {
+        const food = foods.get(spec.foodId);
+        if (!food) throw missingFood();
+        return itemRow(userId, template.id, spec, food, i);
+      });
+    } else {
+      const entries = await db
+        .select()
+        .from(schema.logEntries)
+        .where(and(eq(schema.logEntries.userId, userId), inArray(schema.logEntries.id, body.entryIds ?? [])))
+        .orderBy(asc(schema.logEntries.createdAt));
+      if (entries.length === 0) throw badRequest(L("No hay registros para guardar", "There are no entries to save"));
+      items = entries.map((e, i) => ({
+        id: crypto.randomUUID(),
+        templateId: template.id,
+        userId,
+        foodId: e.foodId,
+        name: e.name,
+        brand: e.brand,
+        quantity: e.quantity,
+        unit: e.unit,
+        kcal: e.kcal,
+        proteinG: e.proteinG,
+        fatG: e.fatG,
+        carbsG: e.carbsG,
+        sortOrder: i,
+      }));
+    }
+
+    await runBatch(db, [db.insert(schema.mealTemplates).values(template), ...chunkedInserts(db, schema.mealTemplateItems, items)]);
     return c.json(toTemplate(template, items), 201);
   })
 
@@ -100,25 +154,75 @@ export const templateRoutes = new Hono<AppEnv>()
     const userId = c.get("userId");
     const { template, items } = await loadTemplate(db, userId, c.req.param("id"));
 
-    const remove = new Set(body.removeItemIds ?? []);
-    const remaining = items.filter((i) => !remove.has(i.id));
-    if (remaining.length === 0) throw badRequest(L("La comida guardada tiene que tener al menos un alimento", "A saved meal needs at least one food"));
+    const updated: TemplateRow = {
+      ...template,
+      name: body.name ?? template.name,
+      meal: body.meal === undefined ? template.meal : body.meal,
+      servings: body.servings ?? template.servings,
+      updatedAt: Date.now(),
+    };
+    const statements: BatchItem<"sqlite">[] = [
+      db
+        .update(schema.mealTemplates)
+        .set({ name: updated.name, meal: updated.meal, servings: updated.servings, updatedAt: updated.updatedAt })
+        .where(eq(schema.mealTemplates.id, template.id)),
+    ];
 
-    const [updated] = await db
-      .update(schema.mealTemplates)
-      .set({
-        name: body.name ?? template.name,
-        meal: body.meal === undefined ? template.meal : body.meal,
-        updatedAt: Date.now(),
-      })
-      .where(eq(schema.mealTemplates.id, template.id))
-      .returning();
-    if (remove.size > 0) {
-      await db
-        .delete(schema.mealTemplateItems)
-        .where(and(eq(schema.mealTemplateItems.templateId, template.id), inArray(schema.mealTemplateItems.id, [...remove])));
+    let finalItems: TemplateItemRow[];
+    if (body.items) {
+      // Lista completa en orden: existentes (con id) y nuevos (con foodId).
+      const existing = new Map(items.map((i) => [i.id, i]));
+      const foods = await loadFoods(
+        db,
+        userId,
+        body.items.flatMap((spec) => ("foodId" in spec ? [spec.foodId] : (existing.get(spec.id)?.foodId ?? []))),
+      );
+      const created: TemplateItemRow[] = [];
+      finalItems = body.items.map((spec, order) => {
+        if ("foodId" in spec) {
+          const food = foods.get(spec.foodId);
+          if (!food) throw missingFood();
+          const row = itemRow(userId, template.id, spec, food, order);
+          created.push(row);
+          return row;
+        }
+        const current = existing.get(spec.id);
+        if (!current) throw badRequest(L("Ese ingrediente no es de esta comida guardada", "That ingredient isn't part of this saved meal"));
+        const food = current.foodId ? foods.get(current.foodId) : undefined;
+        const quantity = spec.quantity ?? current.quantity;
+        const unit = spec.unit ?? (current.unit === "quick" ? "g" : current.unit);
+        // Sin el alimento (o en cargas rápidas) no hay con qué recalcular: se deja como estaba.
+        const changed = quantity !== current.quantity || unit !== current.unit;
+        const macros = food && current.unit !== "quick" && changed ? macrosFor(food, quantity, unit) : null;
+        if (food && current.unit !== "quick" && changed && !macros) throw badUnit(food.name);
+        const row: TemplateItemRow = macros
+          ? { ...current, quantity, unit, ...roundMacros(macros), sortOrder: order }
+          : { ...current, sortOrder: order };
+        statements.push(
+          db
+            .update(schema.mealTemplateItems)
+            .set({ quantity: row.quantity, unit: row.unit, kcal: row.kcal, proteinG: row.proteinG, fatG: row.fatG, carbsG: row.carbsG, sortOrder: order })
+            .where(eq(schema.mealTemplateItems.id, row.id)),
+        );
+        return row;
+      });
+      const keep = new Set(finalItems.map((i) => i.id));
+      const removed = items.filter((i) => !keep.has(i.id)).map((i) => i.id);
+      if (removed.length > 0) {
+        statements.push(db.delete(schema.mealTemplateItems).where(and(eq(schema.mealTemplateItems.templateId, template.id), inArray(schema.mealTemplateItems.id, removed))));
+      }
+      statements.push(...chunkedInserts(db, schema.mealTemplateItems, created));
+    } else {
+      const remove = new Set(body.removeItemIds ?? []);
+      finalItems = items.filter((i) => !remove.has(i.id));
+      if (remove.size > 0) {
+        statements.push(db.delete(schema.mealTemplateItems).where(and(eq(schema.mealTemplateItems.templateId, template.id), inArray(schema.mealTemplateItems.id, [...remove]))));
+      }
     }
-    return c.json(toTemplate(updated, remaining));
+    if (finalItems.length === 0) throw badRequest(L("La comida guardada tiene que tener al menos un alimento", "A saved meal needs at least one food"));
+
+    await runBatch(db, statements);
+    return c.json(toTemplate(updated, finalItems));
   })
 
   .delete("/:id", async (c) => {
@@ -131,28 +235,26 @@ export const templateRoutes = new Hono<AppEnv>()
     return c.body(null, 204);
   })
 
-  /** Carga todos los alimentos de la comida guardada en el día y comida indicados. */
+  /** Carga la comida guardada (o `portions` porciones del plato) en el día y comida indicados. */
   .post("/:id/log", validate("json", templateLogSchema), async (c) => {
-    const { date, meal } = c.req.valid("json");
+    const { date, meal, portions } = c.req.valid("json");
     const db = c.get("db");
     const userId = c.get("userId");
     const { template, items } = await loadTemplate(db, userId, c.req.param("id"));
+    const factor = portionFactor(template.servings, portions);
 
-    const foodIds = [...new Set(items.map((i) => i.foodId).filter((id): id is string => id != null))];
-    const foods = foodIds.length
-      ? await db
-          .select()
-          .from(schema.foods)
-          .where(and(eq(schema.foods.userId, userId), inArray(schema.foods.id, foodIds)))
-      : [];
-    const foodById = new Map(foods.map((f) => [f.id, f]));
+    const foodById = await loadFoods(db, userId, items.map((i) => i.foodId).filter((id): id is string => id != null));
 
     const now = Date.now();
     const rows = items.map((item, i) => {
       const food = item.foodId ? foodById.get(item.foodId) : undefined;
+      const quick = item.unit === "quick";
+      // Cargas rápidas: no tienen cantidad real, solo se escalan los macros.
+      const quantity = quick || factor === 1 ? item.quantity : scaleQuantity(item.quantity, factor);
       // Si el alimento sigue existiendo, se recalcula con sus valores actuales.
-      const exact = food && item.unit !== "quick" ? macrosFor(food, item.quantity, item.unit) : null;
-      const macros = exact ? roundMacros(exact) : null;
+      const exact = food && !quick ? macrosFor(food, item.quantity * factor, item.unit as "g" | "serving") : null;
+      const scaled: Macros = scaleMacros(item, factor);
+      const macros = roundMacros(exact ?? scaled);
       return {
         id: crypto.randomUUID(),
         userId,
@@ -161,12 +263,9 @@ export const templateRoutes = new Hono<AppEnv>()
         foodId: item.foodId,
         name: food?.name ?? item.name,
         brand: food?.brand ?? item.brand,
-        quantity: item.quantity,
+        quantity,
         unit: item.unit,
-        kcal: macros?.kcal ?? item.kcal,
-        proteinG: macros?.proteinG ?? item.proteinG,
-        fatG: macros?.fatG ?? item.fatG,
-        carbsG: macros?.carbsG ?? item.carbsG,
+        ...macros,
         createdAt: now + i,
         updatedAt: now,
       };

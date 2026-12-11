@@ -1,9 +1,9 @@
 import { and, eq, max } from "drizzle-orm";
 import { Hono } from "hono";
-import { goalProfileSchema, settingsPatchSchema } from "../../shared/api";
+import { goalCreateSchema, goalProfileSchema, settingsPatchSchema } from "../../shared/api";
 import { dateInTimeZone } from "../../shared/dates";
 import { schema } from "../db/client";
-import type { SettingsRow } from "../db/schema";
+import type { GoalProfileRow, SettingsRow } from "../db/schema";
 import { badRequest, notFound } from "../lib/errors";
 import { recordGoalChange } from "../lib/goals";
 import { toGoalProfile, toSettings } from "../lib/mappers";
@@ -30,6 +30,10 @@ export const meRoutes = new Hono<AppEnv>()
     }
     if (body.language) patch.language = body.language;
     if (body.reminderEnabled != null) patch.reminderEnabled = body.reminderEnabled;
+    if (body.creatineReminder != null) {
+      patch.creatineReminder = body.creatineReminder;
+      patch.creatineLastReminder = null;
+    }
     if (body.reminderTime && body.reminderTime !== current.reminderTime) {
       patch.reminderTime = body.reminderTime;
       patch.reminderLastSentDate = null;
@@ -44,8 +48,8 @@ export const meRoutes = new Hono<AppEnv>()
     return c.json(toSettings(updated));
   })
 
-  .post("/goals", validate("json", goalProfileSchema), async (c) => {
-    const body = c.req.valid("json");
+  .post("/goals", validate("json", goalCreateSchema), async (c) => {
+    const { activate, ...body } = c.req.valid("json");
     const db = c.get("db");
     const userId = c.get("userId");
     const [{ maxOrder }] = await db
@@ -53,17 +57,25 @@ export const meRoutes = new Hono<AppEnv>()
       .from(schema.goalProfiles)
       .where(eq(schema.goalProfiles.userId, userId));
     const now = Date.now();
-    const [created] = await db
-      .insert(schema.goalProfiles)
-      .values({
-        id: crypto.randomUUID(),
-        userId,
-        ...body,
-        sortOrder: (maxOrder ?? -1) + 1,
-        createdAt: now,
-        updatedAt: now,
-      })
-      .returning();
+    const created: GoalProfileRow = {
+      id: crypto.randomUUID(),
+      userId,
+      ...body,
+      sortOrder: (maxOrder ?? -1) + 1,
+      createdAt: now,
+      updatedAt: now,
+    };
+    if (activate) {
+      // Crear y dejar en uso va junto: si falla una parte, no queda una cuenta sin objetivo activo.
+      const { today } = await userToday(c);
+      await db.batch([
+        db.insert(schema.goalProfiles).values(created),
+        db.update(schema.userSettings).set({ activeGoalProfileId: created.id, updatedAt: now }).where(eq(schema.userSettings.userId, userId)),
+        recordGoalChange(db, userId, created, today),
+      ]);
+    } else {
+      await db.insert(schema.goalProfiles).values(created);
+    }
     return c.json(toGoalProfile(created), 201);
   })
 

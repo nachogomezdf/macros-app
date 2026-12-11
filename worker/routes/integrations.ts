@@ -2,7 +2,7 @@
 
 import { and, eq } from "drizzle-orm";
 import { Hono } from "hono";
-import { barcodeSchema, labelScanSchema, offSearchSchema, pushSubscribeSchema, pushUnsubscribeSchema } from "../../shared/api";
+import { barcodeSchema, labelScanSchema, offSearchSchema, type PushNoticeResponse, pushSubscribeSchema, pushUnsubscribeSchema } from "../../shared/api";
 import { draftFromLabel } from "../../shared/label";
 import { schema } from "../db/client";
 import { sha256Hex } from "../lib/crypto";
@@ -119,10 +119,28 @@ export const pushRoutes = new Hono<AppEnv>()
     return c.body(null, 204);
   })
 
+  /** Qué texto mostrar para el último push: el push viaja vacío y el service worker lo consulta. */
+  .get("/notice", async (c) => {
+    const [row] = await c
+      .get("db")
+      .select({ kind: schema.userSettings.lastPushKind })
+      .from(schema.userSettings)
+      .where(eq(schema.userSettings.userId, c.get("userId")))
+      .limit(1);
+    const [kind, slot] = (row?.kind ?? "").split(":");
+    const body: PushNoticeResponse =
+      kind === "creatine"
+        ? { kind: "creatine", slot: Number(slot) || 0 }
+        : kind === "weigh" || kind === "test"
+          ? { kind, slot: null }
+          : { kind: null, slot: null };
+    return c.json(body, 200, { "cache-control": "no-store" });
+  })
+
   .post("/test", async (c) => {
     const config = vapidConfig(c.env);
     if (!config) throw new ApiError(503, "push_disabled", L("Las notificaciones no están configuradas.", "Notifications are not set up."));
-    const result = await pushToUser(c.get("db"), config, c.get("userId"));
+    const result = await pushToUser(c.get("db"), config, c.get("userId"), "test");
     if (result.total === 0) throw badRequest(L("Este dispositivo no tiene las notificaciones activadas.", "Notifications are not enabled on this device."));
     return c.json(result);
   });

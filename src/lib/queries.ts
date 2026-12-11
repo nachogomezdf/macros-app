@@ -17,6 +17,7 @@ import type {
   WeightDTO,
 } from "../../shared/api";
 import type { ISODate } from "../../shared/dates";
+import { portionFactor, scaleQuantity } from "../../shared/dish";
 import { type Macros, type Meal, macrosFor, type QuantityUnit, roundMacros } from "../../shared/nutrition";
 import { api } from "./api";
 import { localName } from "./dataNames";
@@ -294,11 +295,13 @@ export function useCopyDay() {
 export function useLogTemplate() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ template, date, meal }: { template: MealTemplateDTO; date: ISODate; meal: Meal }) =>
-      api.post<EntryDTO[]>(`/templates/${template.id}/log`, { date, meal }),
-    onMutate: async ({ template, date, meal }) => {
+    mutationFn: ({ template, date, meal, portions = 1 }: { template: MealTemplateDTO; date: ISODate; meal: Meal; portions?: number }) =>
+      api.post<EntryDTO[]>(`/templates/${template.id}/log`, { date, meal, portions }),
+    onMutate: async ({ template, date, meal, portions = 1 }) => {
       await qc.cancelQueries({ queryKey: keys.day(date) });
       const now = Date.now();
+      // En un plato de varias porciones, cada ingrediente entra escalado.
+      const factor = portionFactor(template.servings, portions);
       const prev = patchDay(qc, date, (entries) => [
         ...entries,
         ...template.items.map((item, i) => ({
@@ -308,12 +311,12 @@ export function useLogTemplate() {
           foodId: item.foodId,
           name: item.name,
           brand: item.brand,
-          quantity: item.quantity,
+          quantity: item.unit === "quick" || factor === 1 ? item.quantity : scaleQuantity(item.quantity, factor),
           unit: item.unit,
-          kcal: item.kcal,
-          proteinG: item.proteinG,
-          fatG: item.fatG,
-          carbsG: item.carbsG,
+          kcal: item.kcal * factor,
+          proteinG: item.proteinG * factor,
+          fatG: item.fatG * factor,
+          carbsG: item.carbsG * factor,
           createdAt: now + i,
         })),
       ]);
@@ -329,11 +332,21 @@ export function useLogTemplate() {
   });
 }
 
+/** Ingrediente de un plato: un alimento guardado y cuánto lleva el plato entero. */
+export interface DishItemInput {
+  foodId: string;
+  quantity: number;
+  unit: QuantityUnit;
+}
+
 export function useCreateTemplate() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (body: { name: string; meal: Meal | null; entryIds: string[] }) =>
-      api.post<MealTemplateDTO>("/templates", body),
+    mutationFn: (
+      body:
+        | { name: string; meal: Meal | null; entryIds: string[] }
+        | { name: string; meal?: Meal | null; servings: number; items: DishItemInput[] },
+    ) => api.post<MealTemplateDTO>("/templates", body),
     onSuccess: () => qc.invalidateQueries({ queryKey: keys.templates }),
   });
 }
@@ -341,8 +354,18 @@ export function useCreateTemplate() {
 export function useUpdateTemplate() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, ...body }: { id: string; name?: string; meal?: Meal | null; removeItemIds?: string[] }) =>
-      api.patch<MealTemplateDTO>(`/templates/${id}`, body),
+    mutationFn: ({
+      id,
+      ...body
+    }: {
+      id: string;
+      name?: string;
+      meal?: Meal | null;
+      servings?: number;
+      removeItemIds?: string[];
+      /** Lista completa de ingredientes en orden: con `id` los que ya estaban, con `foodId` los nuevos. */
+      items?: ({ id: string; quantity?: number; unit?: QuantityUnit } | DishItemInput)[];
+    }) => api.patch<MealTemplateDTO>(`/templates/${id}`, body),
     onSuccess: () => qc.invalidateQueries({ queryKey: keys.templates }),
   });
 }
@@ -480,8 +503,8 @@ function refreshGoals(qc: QueryClient) {
 export function useSaveGoal() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, input }: { id?: string; input: GoalInput }) =>
-      id ? api.patch<GoalProfileDTO>(`/goals/${id}`, input) : api.post<GoalProfileDTO>("/goals", input),
+    mutationFn: ({ id, input, activate }: { id?: string; input: GoalInput; activate?: boolean }) =>
+      id ? api.patch<GoalProfileDTO>(`/goals/${id}`, input) : api.post<GoalProfileDTO>("/goals", { ...input, activate }),
     onSettled: () => refreshGoals(qc),
   });
 }

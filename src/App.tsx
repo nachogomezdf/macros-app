@@ -16,6 +16,7 @@ import { keys, useMeQuery, useUpdateSettings } from "./lib/queries";
 import { SessionProvider, useSession } from "./lib/session";
 import { AuthScreen } from "./screens/AuthScreen";
 import { MealsScreen } from "./screens/MealsScreen";
+import { OnboardingScreen } from "./screens/OnboardingScreen";
 import { SettingsScreen } from "./screens/SettingsScreen";
 import { SummaryScreen } from "./screens/SummaryScreen";
 import { WeightScreen } from "./screens/WeightScreen";
@@ -72,21 +73,26 @@ export function App() {
     <Fragment key={`${lang}-${names}`}>
       <SessionProvider me={me.data}>
         <ToastProvider>
-          <Router aroundNav={aroundNav}>
-            <TimezoneSync />
-            {desktop ? (
-              // Computadora: menú fijo a la izquierda y contenido ancho.
-              <div className="min-h-dvh pl-64">
-                <Sidebar />
-                <main className="mx-auto max-w-5xl px-4 pb-12">{routes}</main>
-              </div>
-            ) : (
-              <div className="mx-auto min-h-dvh max-w-lg">
-                <main className="pb-[calc(var(--dock-gap)+var(--dock-h)+2rem)]">{routes}</main>
-                <Dock />
-              </div>
-            )}
-          </Router>
+          {/* Cuenta nueva: antes de usar la app se calculan los objetivos con el quiz. */}
+          {me.data.goalProfiles.length === 0 ? (
+            <OnboardingScreen />
+          ) : (
+            <Router aroundNav={aroundNav}>
+              <TimezoneSync />
+              {desktop ? (
+                // Computadora: menú fijo a la izquierda y contenido ancho.
+                <div className="min-h-dvh pl-64">
+                  <Sidebar />
+                  <main className="mx-auto max-w-5xl px-4 pb-12">{routes}</main>
+                </div>
+              ) : (
+                <div className="mx-auto min-h-dvh max-w-lg">
+                  <main className="pb-[calc(var(--dock-gap)+var(--dock-h)+2rem)]">{routes}</main>
+                  <Dock />
+                </div>
+              )}
+            </Router>
+          )}
         </ToastProvider>
       </SessionProvider>
     </Fragment>

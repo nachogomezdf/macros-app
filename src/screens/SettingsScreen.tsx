@@ -1,8 +1,8 @@
 // Ajustes: perfiles de objetivo (por % o por gramos), modo de pesaje y
 // recordatorio, semana, tema, alimentos guardados, exportar y cerrar sesión.
 
-import { Bell, Check, ChevronRight, Download, LogOut, Plus, Star, Target, UtensilsCrossed } from "lucide-react";
-import { type ReactNode, useEffect, useState } from "react";
+import { Bell, Calculator, Check, ChevronRight, Download, LogOut, Plus, Star, Target, UtensilsCrossed } from "lucide-react";
+import { type ReactNode, useState } from "react";
 import type { FoodDTO, GoalProfileDTO } from "../../shared/api";
 import type { Lang } from "../../shared/i18n";
 import {
@@ -20,13 +20,17 @@ import { useToast } from "../components/Toast";
 import { Button, Card, EmptyState, Field, IconTile, SearchField, Segmented, Spinner, Toggle } from "../components/ui";
 import { AppPasswords } from "../features/AppPasswords";
 import { FoodEditorSheet, Notice } from "../features/FoodEditor";
+import { GoalQuiz } from "../features/GoalQuiz";
 import type { AiProvider } from "../../shared/api";
 import { setOwnAiKey, useOwnAiKey } from "../lib/aiKey";
 import { api, errorMessage } from "../lib/api";
 import { clearLocalData } from "../lib/cache";
+import { disablePush, enablePush, usePushDevice } from "../lib/push";
+import { CREATINE_SLOTS, slotLabel } from "../../shared/reminders";
 import { setSessionFlag } from "../lib/sessionFlag";
 import { fmtG, fmtKcal, normalizeText, parseDecimal, toInputValue } from "../lib/format";
-import { useActivateGoal, useDeleteGoal, useFoods, useSaveGoal, useUpdateSettings } from "../lib/queries";
+import { useActivateGoal, useDeleteGoal, useFoods, useSaveGoal, useUpdateSettings, useWeights } from "../lib/queries";
+import { latestEntry } from "../../shared/weight";
 import { useSession } from "../lib/session";
 import { locale, setLang, tr, useLang } from "../lib/i18n";
 import { getThemePref, setThemePref, type ThemePref } from "../lib/theme";
@@ -38,6 +42,7 @@ export function SettingsScreen() {
   const update = useUpdateSettings();
   const toast = useToast();
   const [goal, setGoal] = useState<GoalProfileDTO | "new" | null>(null);
+  const [quizOpen, setQuizOpen] = useState(false);
   const [foodsOpen, setFoodsOpen] = useState(false);
   const [theme, setTheme] = useState<ThemePref>(getThemePref);
 
@@ -106,6 +111,20 @@ export function SettingsScreen() {
               </span>
               {tr("Nuevo perfil", "New profile")}
             </button>
+            <button
+              type="button"
+              onClick={() => setQuizOpen(true)}
+              className="flex min-h-14 w-full items-center gap-3 border-t border-line px-3.5 text-left font-semibold transition-colors active:bg-raised/60"
+            >
+              <span className="grid size-9 place-items-center rounded-xl bg-raised text-ink-2" aria-hidden>
+                <Calculator size={19} />
+              </span>
+              <span className="min-w-0 flex-1">
+                {tr("Calcular con el quiz", "Calculate with the quiz")}
+                <span className="block text-sm font-normal text-ink-2">{tr("Tus calorías de mantenimiento y macros sugeridos", "Your maintenance calories and suggested macros")}</span>
+              </span>
+              <ChevronRight size={20} className="text-muted" />
+            </button>
           </Card>
         </Section>
 
@@ -133,6 +152,10 @@ export function SettingsScreen() {
             </p>
             {settings.weighMode === "daily" && <ReminderSettings />}
           </Card>
+        </Section>
+
+        <Section title={tr("Recordatorios", "Reminders")}>
+          <CreatineReminder />
         </Section>
 
         <Section title={tr("General", "General")}>
@@ -233,6 +256,7 @@ export function SettingsScreen() {
       </div>
 
       <GoalSheet goal={goal} onClose={() => setGoal(null)} />
+      <QuizSheet open={quizOpen} onClose={() => setQuizOpen(false)} />
       <FoodsSheet open={foodsOpen} onClose={() => setFoodsOpen(false)} />
     </>
   );
@@ -366,82 +390,82 @@ function RowButton({ icon, color, children, onClick }: { icon: ReactNode; color?
 // Recordatorio (Web Push)
 // ---------------------------------------------------------------------------
 
-type PushState = "checking" | "unsupported" | "needs-install" | "dev" | "denied" | "off" | "on";
-
-function base64UrlToBytes(value: string): Uint8Array<ArrayBuffer> {
-  const pad = "=".repeat((4 - (value.length % 4)) % 4);
-  const raw = atob((value + pad).replace(/-/g, "+").replace(/_/g, "/"));
-  const bytes = new Uint8Array(new ArrayBuffer(raw.length));
-  for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
-  return bytes;
-}
-
-function isIosBrowserTab(): boolean {
-  const ios = /iPhone|iPad|iPod/.test(navigator.userAgent);
-  const standalone =
-    window.matchMedia("(display-mode: standalone)").matches || (navigator as { standalone?: boolean }).standalone === true;
-  return ios && !standalone;
-}
-
-function ReminderSettings() {
-  const { settings, pushPublicKey } = useSession();
-  const update = useUpdateSettings();
+/** Estado de las notificaciones de este dispositivo y cómo activarlas (lo usan todos los recordatorios). */
+function PushControls({ onEnabled }: { onEnabled?: () => void }) {
+  const { pushPublicKey } = useSession();
   const toast = useToast();
-  const [push, setPush] = useState<PushState>("checking");
-  const [busy, setBusy] = useState(false);
-
-  useEffect(() => {
-    (async () => {
-      if (isIosBrowserTab()) return setPush("needs-install");
-      if (!("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window))
-        return setPush("unsupported");
-      const reg = await navigator.serviceWorker.getRegistration();
-      if (!reg) return setPush("dev");
-      if (Notification.permission === "denied") return setPush("denied");
-      const sub = await reg.pushManager.getSubscription();
-      setPush(sub ? "on" : "off");
-    })().catch(() => setPush("unsupported"));
-  }, []);
+  const { state: push, busy } = usePushDevice();
 
   async function enable() {
     if (!pushPublicKey) {
       toast({ message: tr("Falta configurar las claves VAPID en el servidor.", "VAPID keys aren't configured on the server."), tone: "error" });
       return;
     }
-    setBusy(true);
     try {
-      const permission = await Notification.requestPermission();
-      if (permission !== "granted") {
-        setPush(permission === "denied" ? "denied" : "off");
-        return;
+      if (await enablePush(pushPublicKey)) {
+        onEnabled?.();
+        toast({ message: tr("Listo: este dispositivo recibe los recordatorios.", "Done: this device will get the reminders.") });
       }
-      const reg = await navigator.serviceWorker.ready;
-      const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: base64UrlToBytes(pushPublicKey) });
-      await api.post("/push/subscribe", sub.toJSON());
-      if (!settings.reminderEnabled) update.mutate({ reminderEnabled: true });
-      setPush("on");
-      toast({ message: tr("Listo: este dispositivo recibe el recordatorio.", "Done: this device will get the reminder.") });
     } catch (e) {
       toast({ message: errorMessage(e), tone: "error" });
-    } finally {
-      setBusy(false);
     }
   }
 
-  async function disable() {
-    setBusy(true);
-    try {
-      const reg = await navigator.serviceWorker.getRegistration();
-      const sub = await reg?.pushManager.getSubscription();
-      if (sub) {
-        await api.post("/push/unsubscribe", { endpoint: sub.endpoint }).catch(() => {});
-        await sub.unsubscribe();
-      }
-      setPush("off");
-    } finally {
-      setBusy(false);
-    }
-  }
+  return (
+    <>
+      {push === "needs-install" && (
+        <Notice icon={<Bell size={18} />}>
+          {tr(
+            "En iPhone las notificaciones llegan solo con la app instalada: Compartir → “Agregar a inicio”, y activalas desde ahí.",
+            "On iPhone, notifications only work with the app installed: Share → “Add to Home Screen”, then turn them on from there.",
+          )}
+        </Notice>
+      )}
+      {push === "unsupported" && <Notice>{tr("Este navegador no soporta notificaciones.", "This browser doesn't support notifications.")}</Notice>}
+      {push === "dev" && (
+        <Notice>
+          {tr("Las notificaciones funcionan en la app publicada (no en el modo desarrollo).", "Notifications work in the published app (not in development mode).")}
+        </Notice>
+      )}
+      {push === "denied" && (
+        <Notice>
+          {tr(
+            "Bloqueaste las notificaciones para esta app. Habilitalas en los ajustes del sistema.",
+            "You blocked notifications for this app. Enable them in system settings.",
+          )}
+        </Notice>
+      )}
+      {push === "off" && (
+        <Button variant="secondary" className="w-full" loading={busy} onClick={enable}>
+          <Bell size={18} /> {tr("Activar notificaciones en este dispositivo", "Turn on notifications on this device")}
+        </Button>
+      )}
+      {push === "on" && (
+        <div className="flex gap-2">
+          <Button
+            variant="secondary"
+            className="flex-1"
+            onClick={() =>
+              api
+                .post<{ sent: number }>("/push/test")
+                .then(() => toast({ message: tr("Te mandé una notificación de prueba.", "Sent you a test notification.") }))
+                .catch((e) => toast({ message: errorMessage(e), tone: "error" }))
+            }
+          >
+            {tr("Probar", "Test")}
+          </Button>
+          <Button variant="ghost" className="flex-1" loading={busy} onClick={() => disablePush().catch((e) => toast({ message: errorMessage(e), tone: "error" }))}>
+            {tr("Desactivar aquí", "Turn off here")}
+          </Button>
+        </div>
+      )}
+    </>
+  );
+}
+
+function ReminderSettings() {
+  const { settings } = useSession();
+  const update = useUpdateSettings();
 
   return (
     <div className="space-y-3 border-t border-line pt-3">
@@ -459,56 +483,38 @@ function ReminderSettings() {
             value={settings.reminderTime}
             onChange={(e) => e.target.value && update.mutate({ reminderTime: e.target.value })}
           />
-          {push === "needs-install" && (
-            <Notice icon={<Bell size={18} />}>
-              {tr(
-                "En iPhone las notificaciones llegan solo con la app instalada: Compartir → “Agregar a inicio”, y activalas desde ahí.",
-                "On iPhone, notifications only work with the app installed: Share → “Add to Home Screen”, then turn them on from there.",
-              )}
-            </Notice>
-          )}
-          {push === "unsupported" && <Notice>{tr("Este navegador no soporta notificaciones.", "This browser doesn't support notifications.")}</Notice>}
-          {push === "dev" && <Notice>
-              {tr(
-                "Las notificaciones funcionan en la app publicada (no en el modo desarrollo).",
-                "Notifications work in the published app (not in development mode).",
-              )}
-            </Notice>}
-          {push === "denied" && (
-            <Notice>
-              {tr(
-                "Bloqueaste las notificaciones para esta app. Habilitalas en los ajustes del sistema.",
-                "You blocked notifications for this app. Enable them in system settings.",
-              )}
-            </Notice>
-          )}
-          {push === "off" && (
-            <Button variant="secondary" className="w-full" loading={busy} onClick={enable}>
-              <Bell size={18} /> {tr("Activar notificaciones en este dispositivo", "Turn on notifications on this device")}
-            </Button>
-          )}
-          {push === "on" && (
-            <div className="flex gap-2">
-              <Button
-                variant="secondary"
-                className="flex-1"
-                onClick={() =>
-                  api
-                    .post<{ sent: number }>("/push/test")
-                    .then(() => toast({ message: tr("Te mandé una notificación de prueba.", "Sent you a test notification.") }))
-                    .catch((e) => toast({ message: errorMessage(e), tone: "error" }))
-                }
-              >
-                {tr("Probar", "Test")}
-              </Button>
-              <Button variant="ghost" className="flex-1" loading={busy} onClick={disable}>
-                {tr("Desactivar aquí", "Turn off here")}
-              </Button>
-            </div>
-          )}
+          <PushControls onEnabled={() => !settings.reminderEnabled && update.mutate({ reminderEnabled: true })} />
         </>
       )}
     </div>
+  );
+}
+
+/** Avisos de creatina a las 18:00, 22:00 y 23:50 mientras no se haya marcado ese día. */
+function CreatineReminder() {
+  const { settings } = useSession();
+  const update = useUpdateSettings();
+  const toast = useToast();
+  return (
+    <Card className="space-y-3 p-4">
+      <Toggle
+        label={tr("Recordatorio de creatina", "Creatine reminder")}
+        description={tr(
+          `Te aviso a las ${CREATINE_SLOTS.map(slotLabel).join(", ")} si todavía no la marcaste ese día.`,
+          `A nudge at ${CREATINE_SLOTS.map(slotLabel).join(", ")} if you haven't checked it off that day.`,
+        )}
+        checked={settings.creatineReminder}
+        onChange={(creatineReminder) => update.mutate({ creatineReminder }, { onError: (e) => toast({ message: errorMessage(e), tone: "error" }) })}
+      />
+      {settings.creatineReminder && (
+        <>
+          <p className="text-sm text-ink-2">
+            {tr("Usa la hora de tu zona horaria. Si ya la marcaste, no llega ninguno.", "It uses your time zone. If you've already checked it off, none are sent.")}
+          </p>
+          <PushControls />
+        </>
+      )}
+    </Card>
   );
 }
 
@@ -521,6 +527,16 @@ const MACROS: { key: MacroKey; pct: keyof MacroPercents; label: () => string }[]
   { key: "fatG", pct: "fat", label: () => tr("Grasa", "Fat") },
   { key: "carbsG", pct: "carbs", label: () => tr("Carbos", "Carbs") },
 ];
+
+function QuizSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const weights = useWeights();
+  const latest = weights.data ? latestEntry(weights.data) : null;
+  return (
+    <Sheet open={open} onClose={onClose} title={tr("Calcular objetivo", "Calculate goal")} full>
+      {open && <GoalQuiz variant="sheet" initialWeightKg={latest?.weightKg} onDone={onClose} />}
+    </Sheet>
+  );
+}
 
 function GoalSheet({ goal, onClose }: { goal: GoalProfileDTO | "new" | null; onClose: () => void }) {
   return (

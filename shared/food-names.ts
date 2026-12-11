@@ -10,6 +10,7 @@ export type NamePair = { es: string; en: string };
 export const FIXED_NAMES: NamePair[] = [
   { es: "Mantenimiento", en: "Maintenance" },
   { es: "Definición", en: "Cut" },
+  { es: "Volumen", en: "Bulk" },
   { es: "en ayunas", en: "fasted" },
   { es: "post entreno", en: "post workout" },
   { es: "después de comer", en: "after eating" },

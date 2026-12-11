@@ -3,14 +3,15 @@
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { Link } from "wouter";
 import { addDays, startOfWeek } from "../../shared/dates";
+import { weightForDate } from "../../shared/weight";
 import { dayStatus, proteinMet, sumMacros } from "../../shared/nutrition";
 import { KcalRing } from "../charts/KcalRing";
 import { MacroMeter } from "../charts/MacroMeter";
 import { WeekBars, WeekLegend } from "../charts/WeekBars";
 import { DateTitle, DayStepper, dateEyebrow, ScreenHeader } from "../components/ScreenHeader";
 import { Card, IconButton, Skeleton } from "../components/ui";
-import { fmtKcal, fmtWeekRange } from "../lib/format";
-import { useDay, useRange } from "../lib/queries";
+import { fmtDayMonth, fmtKcal, fmtKg, fmtWeekRange } from "../lib/format";
+import { useDay, useRange, useWeights } from "../lib/queries";
 import { useSelectedDate, useSession, useToday } from "../lib/session";
 import { tr } from "../lib/i18n";
 import { useDesktop } from "../lib/useDesktop";
@@ -27,6 +28,9 @@ export function SummaryScreen() {
 
   const totals = sumMacros(day.data?.entries ?? []);
   const goal = day.data?.goal;
+  // Gramos por kg: con el último peso registrado hasta ese día.
+  const weights = useWeights();
+  const weight = weights.data ? weightForDate(weights.data, date) : null;
 
   const days = week.data?.days ?? [];
   const past = days.filter((d) => d.date <= today && d.entryCount > 0);
@@ -44,7 +48,7 @@ export function SummaryScreen() {
       />
       <div className={desktop ? "stagger grid grid-cols-2 items-start gap-4 px-4" : "stagger space-y-3 px-4"}>
         {!goal ? (
-          <Skeleton heights={[470]} />
+          <Skeleton heights={[500]} />
         ) : (
           <Card className="vt-hero hero-glow overflow-hidden rounded-[1.75rem] p-5">
             <div className="flex flex-col items-center pt-2">
@@ -60,10 +64,27 @@ export function SummaryScreen() {
               </Link>
             </div>
             <div className="mt-6 space-y-4">
-              <MacroMeter macro="proteinG" consumed={totals.proteinG} goal={goal.proteinG} />
-              <MacroMeter macro="fatG" consumed={totals.fatG} goal={goal.fatG} />
-              <MacroMeter macro="carbsG" consumed={totals.carbsG} goal={goal.carbsG} />
+              <MacroMeter macro="proteinG" consumed={totals.proteinG} goal={goal.proteinG} weightKg={weight?.weightKg} />
+              <MacroMeter macro="fatG" consumed={totals.fatG} goal={goal.fatG} weightKg={weight?.weightKg} />
+              <MacroMeter macro="carbsG" consumed={totals.carbsG} goal={goal.carbsG} weightKg={weight?.weightKg} />
             </div>
+            {weights.data && (
+              <p className="mt-5 text-center text-xs text-ink-2 tabular">
+                {weight ? (
+                  <>
+                    {tr("g/kg con tu peso de", "g/kg based on your weight of")}{" "}
+                    <Link href="/peso" className="font-semibold text-ink">
+                      {fmtKg(weight.weightKg)} kg
+                    </Link>{" "}
+                    · {fmtDayMonth(weight.date)}
+                  </>
+                ) : (
+                  <Link href="/peso" className="font-semibold text-accent-text">
+                    {tr("Registrá tu peso para ver los g por kg", "Log your weight to see g per kg")}
+                  </Link>
+                )}
+              </p>
+            )}
           </Card>
         )}
 

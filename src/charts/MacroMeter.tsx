@@ -3,7 +3,8 @@
 
 import type { CSSProperties } from "react";
 import { KCAL_PER_GRAM, type MacroKey, type Macros } from "../../shared/nutrition";
-import { fmtG } from "../lib/format";
+import { perKg } from "../../shared/goal-quiz";
+import { fmtG, fmtPerKg } from "../lib/format";
 import { tr } from "../lib/i18n";
 
 export function macroLabel(macro: MacroKey): string {
@@ -54,12 +55,18 @@ export function MacroMeter({
   consumed,
   goal,
   compact,
+  weightKg,
 }: {
   macro: MacroKey;
   consumed: number;
   goal: number;
   compact?: boolean;
+  /** Si viene, muestra también los gramos por kg de peso (consumido / objetivo). */
+  weightKg?: number | null;
 }) {
+  const eaten = perKg(consumed, weightKg);
+  const target = goal > 0 ? perKg(goal, weightKg) : null;
+  const perKgText = eaten == null ? "" : `${fmtPerKg(eaten)}${target != null ? ` / ${fmtPerKg(target)}` : ""} g/kg`;
   const ratio = goal > 0 ? consumed / goal : 0;
   const left = goal - consumed;
   const status = goal <= 0 ? "" : left >= 0.5 ? tr(`Faltan ${fmtG(left)} g`, `${fmtG(left)} g to go`)
@@ -103,13 +110,23 @@ export function MacroMeter({
         aria-valuemin={0}
         aria-valuemax={Math.round(goal)}
         aria-valuenow={Math.round(consumed)}
-        aria-valuetext={`${fmtG(consumed)} ${tr("de", "of")} ${fmtG(goal)} g. ${status}`}
+        aria-valuetext={`${fmtG(consumed)} ${tr("de", "of")} ${fmtG(goal)} g. ${status}${perKgText ? `. ${perKgText}` : ""}`}
         className="mt-2 h-3 rounded-full"
         style={trackStyle(macro)}
       >
         <div className="bar-fill h-full rounded-full" style={fillStyle(macro, ratio)} />
       </div>
-      {status && <p className="mt-1.5 text-xs text-ink-2">{status}</p>}
+      {(status || perKgText) && (
+        <div className="mt-1.5 flex items-baseline justify-between gap-3 text-xs text-ink-2 tabular">
+          <span>{status}</span>
+          {eaten != null && (
+            <span className="shrink-0">
+              <span className="font-semibold text-ink">{fmtPerKg(eaten)}</span>
+              {target != null && ` / ${fmtPerKg(target)}`} g/kg
+            </span>
+          )}
+        </div>
+      )}
     </div>
   );
 }

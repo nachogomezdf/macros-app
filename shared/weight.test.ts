@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { estimateMaintenance, linearSlope, suggestedCalories } from "./maintenance";
-import { buildWeightWeeks, currentStreak } from "./weight";
+import { buildWeightWeeks, currentStreak, weightForDate } from "./weight";
 import { addDays, eachDay } from "./dates";
 
 describe("medias semanales", () => {
@@ -137,5 +137,22 @@ describe("estimación de mantenimiento", () => {
   it("calcula la pendiente por mínimos cuadrados", () => {
     expect(linearSlope([{ x: 0, y: 1 }, { x: 1, y: 3 }, { x: 2, y: 5 }])).toBeCloseTo(2);
     expect(linearSlope([{ x: 0, y: 1 }])).toBe(0);
+  });
+});
+
+describe("peso para medir un día", () => {
+  const list = [
+    { date: "2026-12-01", weightKg: 78.4 },
+    { date: "2026-12-08", weightKg: 77.9 },
+    { date: "2026-12-10", weightKg: 77.3 },
+  ];
+  it("usa el último registro hasta ese día", () => {
+    expect(weightForDate(list, "2026-12-10")?.weightKg).toBe(77.3);
+    expect(weightForDate(list, "2026-12-09")?.weightKg).toBe(77.9);
+    expect(weightForDate(list, "2026-12-20")?.weightKg).toBe(77.3);
+  });
+  it("antes del primer registro usa el más viejo; sin registros, nada", () => {
+    expect(weightForDate(list, "2026-11-15")?.weightKg).toBe(78.4);
+    expect(weightForDate([], "2026-12-01")).toBeNull();
   });
 });

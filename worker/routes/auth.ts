@@ -1,12 +1,10 @@
 import { eq, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { type AuthConfigResponse, type CheckoutStatusResponse, loginSchema, signupSchema } from "../../shared/api";
-import { dateInTimeZone } from "../../shared/dates";
 import { type Database, schema } from "../db/client";
 import { DUMMY_PASSWORD_HASH, hashPassword, secretsEqual, verifyPassword } from "../lib/crypto";
-import { DEFAULT_GOAL_PROFILES, DEFAULT_TIMEZONE } from "../lib/defaults";
+import { DEFAULT_TIMEZONE } from "../lib/defaults";
 import { ApiError } from "../lib/errors";
-import { recordGoalChange } from "../lib/goals";
 import { loadMe } from "../lib/me";
 import { endSession, startSession } from "../lib/session";
 import { validate } from "../lib/validate";
@@ -88,15 +86,6 @@ export const authRoutes = new Hono<AppEnv>()
     const userId = crypto.randomUUID();
     const timezone = body.timezone ?? DEFAULT_TIMEZONE;
     const passwordHash = await hashPassword(body.password);
-    const profiles = DEFAULT_GOAL_PROFILES.map((p, i) => ({
-      id: crypto.randomUUID(),
-      userId,
-      ...p,
-      sortOrder: i,
-      createdAt: now,
-      updatedAt: now,
-    }));
-
     // La compra va en el mismo lote: si otra alta ya la usó, falla todo y no queda una cuenta a medias.
     const purchase = checkout
       ? [
@@ -111,18 +100,17 @@ export const authRoutes = new Hono<AppEnv>()
         ]
       : [];
     try {
+      // Sin objetivos: la app los pide con un quiz en la primera entrada.
       await db.batch([
-      db.insert(schema.users).values({ id: userId, email, passwordHash, name: body.name, createdAt: now, updatedAt: now }),
-      db.insert(schema.goalProfiles).values(profiles),
-      db.insert(schema.userSettings).values({
-        userId,
-        timezone,
-        weekStartsOn: 1,
-        activeGoalProfileId: profiles[0].id,
-        language: requestLang(c),
-        updatedAt: now,
-      }),
-      recordGoalChange(db, userId, profiles[0], dateInTimeZone(timezone)),
+        db.insert(schema.users).values({ id: userId, email, passwordHash, name: body.name, createdAt: now, updatedAt: now }),
+        db.insert(schema.userSettings).values({
+          userId,
+          timezone,
+          weekStartsOn: 1,
+          activeGoalProfileId: null,
+          language: requestLang(c),
+          updatedAt: now,
+        }),
         ...purchase,
       ]);
     } catch (error) {

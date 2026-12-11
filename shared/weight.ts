@@ -133,3 +133,17 @@ export function currentStreak(entries: readonly WeightEntry[], today: ISODate): 
   }
   return streak;
 }
+
+/**
+ * Peso con el que se mide un día: el último registro hasta ese día. Si el día es
+ * anterior al primer registro, el más viejo que haya. null si no hay ninguno.
+ */
+export function weightForDate(entries: readonly WeightEntry[], date: ISODate): WeightEntry | null {
+  let before: WeightEntry | null = null;
+  let first: WeightEntry | null = null;
+  for (const e of entries) {
+    if (e.date <= date && (!before || e.date > before.date)) before = e;
+    if (!first || e.date < first.date) first = e;
+  }
+  return before ?? first;
+}

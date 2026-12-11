@@ -77,6 +77,7 @@ export const settingsPatchSchema = z
     weighMode: z.enum(["free", "daily"]),
     reminderEnabled: z.boolean(),
     reminderTime: z.string().refine((v) => parseTimeOfDay(v) != null, "Hora inválida (HH:MM)"),
+    creatineReminder: z.boolean(),
     language: z.enum(LANGS),
   })
   .partial();
@@ -92,6 +93,9 @@ export const goalProfileSchema = z.object({
   fatG: grams,
   carbsG: grams,
 });
+
+/** Alta de un perfil. Con `activate` queda en uso desde hoy, todo en un solo paso. */
+export const goalCreateSchema = goalProfileSchema.extend({ activate: z.boolean().optional() });
 
 export const offSearchSchema = z.object({ q: z.string().trim().min(2).max(80) });
 
@@ -198,19 +202,58 @@ export const rangeQuerySchema = z.object({ from: isoDate, to: isoDate });
 // Comidas guardadas
 // ---------------------------------------------------------------------------
 
-export const templateCreateSchema = z.object({
-  name: z.string().trim().min(1).max(60),
-  meal: mealSchema.nullish().transform((v) => v ?? null),
-  entryIds: z.array(z.string().min(1)).min(1).max(40),
+/** Porciones que rinde un plato (10 burritos = 10). */
+const servingsSchema = z.number().positive().max(200);
+
+/** Ingrediente de un plato armado a mano: un alimento guardado y cuánto lleva en total. */
+export const dishItemSchema = z.object({
+  foodId: z.string().min(1),
+  quantity: quantitySchema,
+  unit: z.enum(["g", "serving"]),
 });
 
+export const templateCreateSchema = z
+  .object({
+    name: z.string().trim().min(1).max(60),
+    meal: mealSchema.nullish().transform((v) => v ?? null),
+    servings: servingsSchema.default(1),
+    // O bien registros existentes (p. ej. el desayuno de hoy), o bien ingredientes elegidos.
+    entryIds: z.array(z.string().min(1)).min(1).max(40).optional(),
+    items: z.array(dishItemSchema).min(1).max(40).optional(),
+  })
+  .refine((v) => (v.entryIds != null) !== (v.items != null), {
+    message: "Mandá registros o ingredientes, no los dos",
+    path: ["items"],
+  });
+
+/**
+ * Cambios a una comida guardada. `items` reemplaza la lista entera, en orden: un
+ * ingrediente con `id` es uno existente (se puede cambiar su cantidad), uno con
+ * `foodId` es nuevo; los que no aparezcan se quitan.
+ */
 export const templatePatchSchema = z.object({
   name: z.string().trim().min(1).max(60).optional(),
   meal: mealSchema.nullable().optional(),
+  servings: servingsSchema.optional(),
   removeItemIds: z.array(z.string().min(1)).optional(),
+  items: z
+    .array(
+      z.union([
+        z.object({ id: z.string().min(1), quantity: quantitySchema.optional(), unit: z.enum(["g", "serving"]).optional() }),
+        dishItemSchema,
+      ]),
+    )
+    .min(1)
+    .max(40)
+    .optional(),
 });
 
-export const templateLogSchema = z.object({ date: isoDate, meal: mealSchema });
+export const templateLogSchema = z.object({
+  date: isoDate,
+  meal: mealSchema,
+  /** Cuántas porciones del plato se comen (por defecto una). */
+  portions: servingsSchema.default(1),
+});
 
 // ---------------------------------------------------------------------------
 // Peso
@@ -275,6 +318,7 @@ export interface SettingsDTO {
   dailySince: ISODate | null;
   reminderEnabled: boolean;
   reminderTime: string;
+  creatineReminder: boolean;
   language: Lang;
 }
 
@@ -334,6 +378,8 @@ export interface MealTemplateDTO {
   name: string;
   meal: Meal | null;
   items: TemplateItemDTO[];
+  /** Porciones que rinde; los ingredientes son los del plato entero. */
+  servings: number;
   useCount: number;
   lastUsedAt: number | null;
 }
@@ -399,6 +445,13 @@ export interface AppPasswordDTO {
 /** Respuesta al crear: la contraseña en claro, que no se vuelve a mostrar. */
 export interface AppPasswordCreated extends AppPasswordDTO {
   password: string;
+}
+
+/** Qué texto mostrar para el último push (el push en sí viaja vacío). */
+export interface PushNoticeResponse {
+  kind: "weigh" | "creatine" | "test" | null;
+  /** Turno del aviso de creatina: 0 = 18:00, 1 = 22:00, 2 = 23:50. */
+  slot: number | null;
 }
 
 export type { FoodDraft } from "./food-draft";
