@@ -20,6 +20,8 @@ import type {
 } from "../../shared/api";
 import { buildProgressSummary, MEASURE_TYPES, weeklyBestLifts, weeklyMeasures } from "../../shared/progress";
 import { average, isFasted } from "../../shared/weight";
+import { plannedSetCount, plannedSets, type TrainingSessionDTO, type TrainingState } from "../../shared/training";
+import { type ParsedPlan, type PlanExercise, PLAN_WEEKS } from "../../shared/training-plan";
 
 export const MCP_PROTOCOL_VERSION = "2025-06-18";
 const SUPPORTED_VERSIONS = ["2025-06-18", "2025-03-26", "2024-11-05"];
@@ -82,6 +84,88 @@ const normalize = (s: string) =>
 function findExercise(exercises: ExerciseDTO[], query: string): ExerciseDTO | null {
   const q = normalize(query.trim());
   return exercises.find((e) => normalize(e.name) === q) ?? exercises.find((e) => normalize(e.name).includes(q)) ?? null;
+}
+
+
+// ---------------------------------------------------------------------------
+// Entrenamiento: formato compacto del plan para Claude
+// ---------------------------------------------------------------------------
+
+const rangeText = (a: number | null, b: number | null) => (a == null ? null : a === b || b == null ? `${a}` : `${a}-${b}`);
+
+function exerciseForWeek(e: PlanExercise, week: number, state: TrainingState) {
+  const t = e.targets[week - 1];
+  const exerciseId = state.exerciseIds[e.key];
+  const override = state.overrides.find((o) => o.exerciseId === exerciseId) ?? null;
+  return {
+    key: e.key,
+    exercise: e.name,
+    muscleGroup: (exerciseId && state.groups[exerciseId]) || e.muscleGroup,
+    supersetGroup: e.supersetGroup,
+    optional: e.optional,
+    note: e.note,
+    restSec: e.restSec,
+    plannedWeightsKg: e.weightsKg,
+    suggestedWeightsKg: override?.weightsKg ?? null,
+    sets: e.isCardio ? [] : plannedSets(e, week, override).map((p) => ({ role: p.role, weightKg: p.weightKg, reps: rangeText(p.repsMin, p.repsMax) })),
+    rir: t ? (t.intensityLabel ?? rangeText(t.rirMax, t.rirMin)) : null,
+    durationMin: t?.durationMin ?? null,
+    repsNote: t?.repsNote ?? null,
+    lastTime: exerciseId ? (state.lastByExercise[exerciseId] ?? null) : null,
+  };
+}
+
+function compactPlan(plan: ParsedPlan) {
+  return plan.days.map((d) => ({
+    day: d.dayNumber,
+    name: d.name,
+    subtitle: d.subtitle,
+    optional: d.optional,
+    cardio: d.isCardio,
+    exercises: d.exercises.map((e) => ({
+      key: e.key,
+      exercise: e.name,
+      muscleGroup: e.muscleGroup,
+      weightsKg: e.weightsKg,
+      restSec: e.restSec,
+      optional: e.optional,
+      note: e.note,
+      supersetGroup: e.supersetGroup,
+      weeks: e.targets.map((t) => ({
+        week: t.week,
+        groups: t.groups.map((g) => ({ role: g.role, sets: g.sets, reps: rangeText(g.repsMin, g.repsMax), weightKg: g.weightKg })),
+        dropSet: t.dropSet,
+        rir: t.intensityLabel ?? rangeText(t.rirMax, t.rirMin),
+        durationMin: t.durationMin,
+        repsNote: t.repsNote,
+      })),
+    })),
+  }));
+}
+
+function sessionLabel(s: TrainingSessionDTO, plan: ParsedPlan | null) {
+  const day = plan?.days.find((d) => d.dayNumber === s.dayNumber);
+  return day ? `DÍA ${day.dayNumber}: ${day.name}` : s.kind === "free" ? "Sesión libre" : null;
+}
+
+/** Sesiones y series del bloque, por semana del plan (para la revisión semanal). */
+function trainingWeeks(state: TrainingState) {
+  const plan = state.version?.plan;
+  if (!plan || !state.block) return null;
+  const main = state.sessions.filter((s) => s.blockId === state.block!.id && s.kind === "main");
+  return Array.from({ length: PLAN_WEEKS }, (_, i) => {
+    const week = i + 1;
+    const ofWeek = main.filter((s) => s.week === week);
+    const setsPlanned = ofWeek.reduce((n, s) => {
+      const day = plan.days.find((d) => d.dayNumber === s.dayNumber);
+      return n + (day ? plannedSetCount(day, week) : 0);
+    }, 0);
+    const setsDone = state.sessions
+      .filter((s) => s.week === week && s.blockId === state.block!.id)
+      .flatMap((s) => s.sets)
+      .filter((x) => x.role !== "drop").length;
+    return { week, sessionsDone: ofWeek.filter((s) => s.status === "done").length, sessionsPlanned: ofWeek.length, setsDone, setsPlanned };
+  });
 }
 
 export const TOOLS: Record<string, Tool> = {
@@ -406,22 +490,140 @@ export const TOOLS: Record<string, Tool> = {
     },
   }),
 
+  get_plan: tool({
+    description:
+      "Plan de entrenamiento activo, leído del Excel de Google Drive (la app nunca lo modifica): días, ejercicios con peso planificado, descanso, grupo muscular y, por semana (1 a 4), series (top set / volumen), reps, RIR y drop set. Incluye la nota de sobrecarga progresiva y la versión importada.",
+    input: z.object({}),
+    readOnly: true,
+    run: async (_, api) => {
+      const state = await api.req<TrainingState>("GET", "/training");
+      const v = state.version;
+      if (!v) return { plan: null, message: "Todavía no hay plan importado: se configura en Ajustes → Entrenamiento." };
+      return {
+        version: { id: v.id, importedAt: new Date(v.importedAt).toISOString(), source: v.source, sheet: v.sheetName, driveFileId: v.driveFileId },
+        phase: v.phase,
+        title: v.title,
+        notes: v.notes,
+        cycleOrder: state.cycleOrder,
+        days: compactPlan(v.plan),
+        warnings: v.plan.warnings,
+      };
+    },
+  }),
+
+  get_next_session: tool({
+    description:
+      "La próxima sesión del plan: día, semana del plan, fecha guía, si va en fecha / adelantado / atrasado, y cada ejercicio con sus series planificadas, el peso sugerido (si el motor de sobrecarga propuso subir) y lo que hizo la última vez. 'date' es el día a evaluar (por defecto hoy).",
+    input: z.object({ date: date.optional() }),
+    readOnly: true,
+    run: async ({ date: day }, api) => {
+      const state = await api.req<TrainingState>("GET", `/training${day ? `?date=${day}` : ""}`);
+      const plan = state.version?.plan ?? null;
+      if (!plan) return { next: null, message: "No hay plan importado." };
+      if (!state.block) return { next: null, message: "No hay un bloque empezado (botón \"Empezar bloque\" en la app)." };
+      if (!state.next) return { next: null, blockComplete: state.blockComplete, message: "Bloque terminado: get_block_progress tiene la propuesta del siguiente." };
+      const s = state.next.session;
+      const d = plan.days.find((x) => x.dayNumber === s.dayNumber);
+      return {
+        sessionId: s.id,
+        day: sessionLabel(s, plan),
+        week: state.next.week,
+        plannedDate: s.plannedDate,
+        status: s.status,
+        pace: state.next.pace === 0 ? "en fecha" : state.next.pace > 0 ? `adelantado ${state.next.pace}` : `atrasado ${-state.next.pace}`,
+        swappedWith: state.next.swappedWith ? `${sessionLabel(state.next.swappedWith, plan)} (se adelantó para no hacer dos de pierna seguidas)` : null,
+        exercises: d ? d.exercises.map((e) => exerciseForWeek(e, state.next!.week, state)) : [],
+      };
+    },
+  }),
+
+  get_sessions: tool({
+    description:
+      "Sesiones de entrenamiento entre dos fechas (por defecto, las últimas 4 semanas) con su estado y, por ejercicio, lo planificado contra lo hecho (series, reps, peso, RIR) y si cumplió: ok (verde), close (a 1 rep del mínimo), miss (no llegó) o none (no se hizo).",
+    input: z.object({ from: date.optional(), to: date.optional() }),
+    readOnly: true,
+    run: async ({ from, to }, api) => {
+      const q = new URLSearchParams();
+      if (from) q.set("from", from);
+      if (to) q.set("to", to);
+      return api.req("GET", `/training/sessions${q.size ? `?${q}` : ""}`);
+    },
+  }),
+
+  get_block_progress: tool({
+    description:
+      "Bloque actual: semana del plan, sesiones hechas, si va adelantado o atrasado, volumen semanal planificado (Excel) contra hecho por grupo muscular, sugerencias de peso pendientes, avisos (dos sesiones sin llegar al mínimo, fuerza cayendo) y, al terminar la semana 4, la propuesta de pesos para el bloque siguiente (texto listo para armar el Excel del mes siguiente).",
+    input: z.object({}),
+    readOnly: true,
+    run: async (_, api) => {
+      const state = await api.req<TrainingState>("GET", "/training");
+      const plan = state.version?.plan ?? null;
+      const main = state.sessions.filter((s) => s.blockId === state.block?.id && s.kind === "main");
+      const names = await api.req<ExerciseDTO[]>("GET", "/exercises");
+      const nameOf = new Map(names.map((e) => [e.id, e.name]));
+      return {
+        block: state.block,
+        week: Math.min(state.week, PLAN_WEEKS),
+        blockComplete: state.blockComplete,
+        sessionsDone: main.filter((s) => s.status === "done").length,
+        sessionsPlanned: main.length,
+        pace: state.next ? state.next.pace : 0,
+        next: state.next ? { day: sessionLabel(state.next.session, plan), plannedDate: state.next.session.plannedDate } : null,
+        volume: state.volume,
+        pendingWeightSuggestions: state.overrides.map((o) => ({ exercise: nameOf.get(o.exerciseId) ?? "?", weightsKg: o.weightsKg, reason: o.reason })),
+        warnings: state.warnings.map((w) => w.message),
+        nextBlock: state.proposal ? { items: state.proposal, text: state.proposalText } : null,
+        byWeek: trainingWeeks(state),
+      };
+    },
+  }),
+
+  log_set: tool({
+    description:
+      "Carga una serie de entrenamiento (para cuando el usuario la dicta). Con sessionId va a esa sesión; si no, a la sesión de 'date' (por defecto hoy) que esté en curso, o a una sesión libre nueva. 'exercise' es el nombre (se acepta parte: 'banca' encuentra 'Press banca con barra'). weightKg es el peso total; rir (0 a 10) es opcional.",
+    input: z.object({
+      sessionId: z.string().max(64).optional(),
+      date: date.optional(),
+      exercise: z.string().trim().min(1).max(60),
+      weightKg: z.number().min(0).max(700),
+      reps: z.number().int().min(0).max(300),
+      rir: z.number().int().min(0).max(10).optional(),
+    }),
+    run: async ({ rir, ...args }, api) => api.req("POST", "/training/log-set", { ...args, rir: rir ?? null }),
+  }),
+
+  log_session_note: tool({
+    description: "Agrega una nota a una sesión de entrenamiento (por ejemplo \"dolor de hombro\"): por sessionId o por fecha (la última sesión de ese día; por defecto hoy).",
+    input: z.object({ sessionId: z.string().max(64).optional(), date: date.optional(), note: z.string().trim().min(1).max(500) }),
+    run: async (args, api) => api.req("POST", "/training/session-note", args),
+  }),
+
+  refresh_plan: tool({
+    description: "Vuelve a leer el Excel de Google Drive y, si cambió, crea una versión nueva del plan (se aplica desde la próxima sesión; las hechas no cambian). Nunca modifica el Excel.",
+    input: z.object({}),
+    run: async (_, api) => {
+      const r = await api.req<{ changed: boolean; version: { id: string; sheetName: string; title: string | null } | null; warnings: string[] }>("POST", "/training/plan/refresh", { ifStale: false });
+      return { changed: r.changed, version: r.version ? { id: r.version.id, sheet: r.version.sheetName, title: r.version.title } : null, warnings: r.warnings };
+    },
+  }),
+
   get_progress_summary: tool({
     description:
-      "Resumen para la revisión semanal en una sola llamada: por semana, media de peso (solo en ayunas) con su cambio, cintura con su cambio, una lectura cruzada (grasa, agua o músculo…), kcal y proteína promedio de los días con comidas cargadas, 1RM estimado de los ejercicios clave y cuántas fotos de progreso hay (con sus fechas; las imágenes no se exponen). Semanas de la más vieja a la actual (que puede estar incompleta).",
+      "Resumen para la revisión semanal en una sola llamada: por semana, media de peso (solo en ayunas) con su cambio, cintura con su cambio, una lectura cruzada (grasa, agua o músculo…), kcal y proteína promedio de los días con comidas cargadas, 1RM estimado de los ejercicios clave y cuántas fotos de progreso hay (con sus fechas; las imágenes no se exponen). Semanas de la más vieja a la actual (que puede estar incompleta). Si hay un bloque de entrenamiento, 'training' trae por semana del plan las sesiones y series hechas sobre las planificadas.",
     input: z.object({ weeks: z.number().int().min(1).max(26).default(4) }),
     readOnly: true,
     run: async ({ weeks }, api) => {
       const me = await api.profile();
       const today = await api.day();
       const from = addDays(startOfWeek(today, me.settings.weekStartsOn), -7 * (weeks - 1));
-      const [weights, measurements, lifts, exercises, range, photos] = await Promise.all([
+      const [weights, measurements, lifts, exercises, range, photos, training] = await Promise.all([
         api.req<WeightDTO[]>("GET", "/weights"),
         api.req<MeasurementDTO[]>("GET", "/measurements"),
         api.req<LiftDTO[]>("GET", "/lifts"),
         api.req<ExerciseDTO[]>("GET", "/exercises"),
         api.req<RangeResponse>("GET", `/days?from=${from}&to=${today}`),
         api.req<PhotosResponse>("GET", "/photos"),
+        api.req<TrainingState>("GET", "/training").catch(() => null),
       ]);
       return {
         weeks: buildProgressSummary({
@@ -435,6 +637,8 @@ export const TOOLS: Record<string, Tool> = {
           days: range.days.map((d) => ({ date: d.date, kcal: d.totals.kcal, proteinG: d.totals.proteinG, entryCount: d.entryCount })),
           photos: photos.photos,
         }),
+        // Por semana del plan: sesiones y series hechas sobre planificadas.
+        training: training ? trainingWeeks(training) : null,
       };
     },
   }),
@@ -485,7 +689,7 @@ async function handleOne(msg: RpcRequest, call: CallApi): Promise<RpcResponse | 
         capabilities: { tools: { listChanged: false } },
         serverInfo: { name: "macros", title: "Macros", version: "1.0.0" },
         instructions:
-          "Macros registra comidas (kcal, proteína, grasa, carbohidratos), peso, medidas (cintura), fuerza y fotos de progreso. Para cargar algo, primero search_foods (get_meals, get_daily_totals, get_weights y get_goals para analizar); si no existe, create_food o add_quick_entry. Para revisar el progreso usá get_progress_summary; el detalle está en get_weights, get_measurements y get_lifts. Las fechas son YYYY-MM-DD en la zona horaria del usuario (get_profile da 'today').",
+          "Macros registra comidas (kcal, proteína, grasa, carbohidratos), peso, medidas (cintura), fuerza y fotos de progreso. Para cargar algo, primero search_foods (get_meals, get_daily_totals, get_weights y get_goals para analizar); si no existe, create_food o add_quick_entry. Para revisar el progreso usá get_progress_summary; el detalle está en get_weights, get_measurements y get_lifts. El entrenamiento sale de un Excel de Drive que la app solo lee: get_plan, get_next_session, get_sessions y get_block_progress; para cargar lo que dicta el usuario, log_set y log_session_note. Las fechas son YYYY-MM-DD en la zona horaria del usuario (get_profile da 'today').",
       });
     }
     case "ping":

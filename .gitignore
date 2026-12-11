@@ -10,3 +10,6 @@ dev-dist
 
 # Config real de Cloudflare (copiá wrangler.example.jsonc)
 wrangler.jsonc
+
+# Excel real del plan (datos personales): las pruebas lo usan si está, no va al repo.
+test-fixtures/

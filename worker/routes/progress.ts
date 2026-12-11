@@ -11,8 +11,10 @@ import {
   measurementPutSchema,
   measureTypeSchema,
   photoPoseSchema,
+  type ExerciseDTO,
   type PhotosResponse,
 } from "../../shared/api";
+import type { MuscleGroup } from "../../shared/training-plan";
 import { isISODate } from "../../shared/dates";
 import { L } from "../../shared/i18n";
 import { MAX_PHOTO_BYTES } from "../../shared/photos";
@@ -24,7 +26,13 @@ import { validate } from "../lib/validate";
 import type { AppEnv } from "../types";
 
 const toMeasurement = (m: MeasurementRow) => ({ id: m.id, date: m.date, type: m.type, valueCm: m.valueCm, note: m.note });
-const toExercise = (e: ExerciseRow) => ({ id: e.id, name: e.name, isKey: e.isKey, sortOrder: e.sortOrder });
+export const toExercise = (e: ExerciseRow): ExerciseDTO => ({
+  id: e.id,
+  name: e.name,
+  isKey: e.isKey,
+  sortOrder: e.sortOrder,
+  muscleGroup: (e.muscleGroup as MuscleGroup | null) ?? null,
+});
 const toLift = (l: LiftRow) => ({
   id: l.id,
   date: l.date,

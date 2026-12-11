@@ -17,6 +17,7 @@ import { dayRoutes, entryRoutes } from "./routes/log";
 import { meRoutes } from "./routes/me";
 import { exerciseRoutes, liftRoutes, measurementRoutes, photoRoutes } from "./routes/progress";
 import { templateRoutes } from "./routes/templates";
+import { trainingRoutes } from "./routes/training";
 import { weightRoutes } from "./routes/weights";
 import { sendDueReminders } from "./services/reminders";
 import type { AppEnv } from "./types";
@@ -42,6 +43,7 @@ const protectedPrefixes = [
   "/exercises",
   "/lifts",
   "/photos",
+  "/training",
   "/label",
   "/off",
   "/push",
@@ -65,6 +67,7 @@ app.route("/measurements", measurementRoutes);
 app.route("/exercises", exerciseRoutes);
 app.route("/lifts", liftRoutes);
 app.route("/photos", photoRoutes);
+app.route("/training", trainingRoutes);
 app.route("/label", labelRoutes);
 app.route("/off", offRoutes);
 app.route("/push", pushRoutes);

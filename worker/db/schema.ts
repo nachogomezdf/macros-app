@@ -299,6 +299,8 @@ export const exercises = sqliteTable(
     name: text("name").notNull(),
     isKey: integer("is_key", { mode: "boolean" }).notNull().default(false),
     sortOrder: integer("sort_order").notNull().default(0),
+    /** Grupo muscular (mapeo editable; se completa al importar el plan). */
+    muscleGroup: text("muscle_group"),
     createdAt: integer("created_at").notNull(),
   },
   (t) => [uniqueIndex("exercises_user_name_uq").on(t.userId, t.name)],
@@ -342,6 +344,140 @@ export const progressPhotos = sqliteTable(
     createdAt: integer("created_at").notNull(),
   },
   (t) => [uniqueIndex("progress_photos_user_date_pose_uq").on(t.userId, t.date, t.pose)],
+);
+
+// ---------------------------------------------------------------------------
+// Entrenamiento: plan leído del Excel, bloques, sesiones y series
+// ---------------------------------------------------------------------------
+
+export const trainingSettings = sqliteTable("training_settings", {
+  userId: text("user_id")
+    .primaryKey()
+    .references(() => users.id, { onDelete: "cascade" }),
+  driveFileId: text("drive_file_id"),
+  sheetName: text("sheet_name"),
+  /** JSON: números de DÍA de las sesiones principales, en orden. */
+  cycleOrder: text("cycle_order").notNull().default("[]"),
+  dumbbellIncrementKg: real("dumbbell_increment_kg").notNull().default(2),
+  barMaxKg: real("bar_max_kg").notNull().default(200),
+  /** Último chequeo de cambios en Drive. */
+  lastCheckedAt: integer("last_checked_at"),
+  updatedAt: integer("updated_at").notNull(),
+});
+
+/** Cada importación del Excel es una versión: las sesiones hechas quedan atadas a la suya. */
+export const planVersions = sqliteTable(
+  "plan_versions",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    driveFileId: text("drive_file_id"),
+    sheetName: text("sheet_name").notNull(),
+    /** JSON: pestañas del archivo, para elegir otra en Ajustes. */
+    sheetNames: text("sheet_names").notNull().default("[]"),
+    phase: text("phase"),
+    title: text("title"),
+    notes: text("notes"),
+    source: text("source", { enum: ["drive", "upload"] }).notNull(),
+    driveModifiedTime: text("drive_modified_time"),
+    /** SHA-256 del archivo: si no cambió, no se crea otra versión. */
+    contentHash: text("content_hash").notNull(),
+    /** Plan interpretado (días, ejercicios y metas por semana). */
+    rawJson: text("raw_json").notNull(),
+    importedAt: integer("imported_at").notNull(),
+  },
+  (t) => [index("plan_versions_user_idx").on(t.userId, t.importedAt)],
+);
+
+export const trainingBlocks = sqliteTable(
+  "training_blocks",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    planVersionId: text("plan_version_id")
+      .notNull()
+      .references(() => planVersions.id, { onDelete: "cascade" }),
+    startDate: text("start_date").notNull(),
+    plannedEndDate: text("planned_end_date").notNull(),
+    status: text("status", { enum: ["active", "done"] }).notNull().default("active"),
+    cycleOrder: text("cycle_order").notNull(),
+    createdAt: integer("created_at").notNull(),
+  },
+  (t) => [index("training_blocks_user_idx").on(t.userId, t.status)],
+);
+
+export const trainingSessions = sqliteTable(
+  "training_sessions",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    blockId: text("block_id").references(() => trainingBlocks.id, { onDelete: "cascade" }),
+    /** Versión del plan con la que se hizo (se fija al empezarla). */
+    planVersionId: text("plan_version_id").references(() => planVersions.id, { onDelete: "set null" }),
+    kind: text("kind", { enum: ["main", "extra", "free"] }).notNull(),
+    dayNumber: integer("day_number"),
+    week: integer("week"),
+    seq: integer("seq"),
+    plannedDate: text("planned_date"),
+    date: text("date"),
+    status: text("status", { enum: ["planned", "in_progress", "done", "skipped"] }).notNull().default("planned"),
+    startedAt: integer("started_at"),
+    finishedAt: integer("finished_at"),
+    note: text("note"),
+    createdAt: integer("created_at").notNull(),
+  },
+  (t) => [index("training_sessions_user_idx").on(t.userId, t.date), index("training_sessions_block_idx").on(t.blockId)],
+);
+
+export const setLogs = sqliteTable(
+  "set_logs",
+  {
+    /** Lo genera la app: así reintentar una serie sin conexión no la duplica. */
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    sessionId: text("session_id")
+      .notNull()
+      .references(() => trainingSessions.id, { onDelete: "cascade" }),
+    planExerciseKey: text("plan_exercise_key"),
+    exerciseId: text("exercise_id")
+      .notNull()
+      .references(() => exercises.id, { onDelete: "cascade" }),
+    setIndex: integer("set_index").notNull(),
+    role: text("role", { enum: ["top", "backoff", "normal", "drop"] }).notNull(),
+    weightKg: real("weight_kg").notNull(),
+    reps: integer("reps").notNull(),
+    rir: integer("rir"),
+    completedAt: integer("completed_at").notNull(),
+    note: text("note"),
+  },
+  (t) => [index("set_logs_session_idx").on(t.sessionId), index("set_logs_user_exercise_idx").on(t.userId, t.exerciseId)],
+);
+
+/** Peso sugerido por el motor de sobrecarga: se precarga en vez del del Excel (que no se toca). */
+export const weightOverrides = sqliteTable(
+  "weight_overrides",
+  {
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    exerciseId: text("exercise_id")
+      .notNull()
+      .references(() => exercises.id, { onDelete: "cascade" }),
+    /** JSON: [top, volumen] o [peso]. */
+    weightsKg: text("weights_kg").notNull(),
+    reason: text("reason").notNull(),
+    sourceSessionId: text("source_session_id"),
+    createdAt: integer("created_at").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.exerciseId] })],
 );
 
 export const pushSubscriptions = sqliteTable(
@@ -388,3 +524,9 @@ export type MeasurementRow = typeof measurements.$inferSelect;
 export type ExerciseRow = typeof exercises.$inferSelect;
 export type LiftRow = typeof lifts.$inferSelect;
 export type PhotoRow = typeof progressPhotos.$inferSelect;
+export type TrainingSettingsRow = typeof trainingSettings.$inferSelect;
+export type PlanVersionRow = typeof planVersions.$inferSelect;
+export type TrainingBlockRow = typeof trainingBlocks.$inferSelect;
+export type TrainingSessionRow = typeof trainingSessions.$inferSelect;
+export type SetLogRow = typeof setLogs.$inferSelect;
+export type WeightOverrideRow = typeof weightOverrides.$inferSelect;

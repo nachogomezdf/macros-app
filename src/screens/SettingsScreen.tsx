@@ -19,6 +19,7 @@ import { Sheet } from "../components/Sheet";
 import { useToast } from "../components/Toast";
 import { Button, Card, Chip, EmptyState, Field, IconTile, SearchField, Segmented, Spinner, Toggle } from "../components/ui";
 import { AppPasswords } from "../features/AppPasswords";
+import { TrainingSettingsSection } from "../features/training/TrainingSettings";
 import { FoodEditorSheet, Notice } from "../features/FoodEditor";
 import { GoalQuiz } from "../features/GoalQuiz";
 import type { AiProvider } from "../../shared/api";
@@ -158,6 +159,11 @@ export function SettingsScreen() {
             {settings.weighMode === "daily" && <ReminderSettings />}
           </Card>
         </Section>
+
+        <section id="entrenamiento">
+          <h2 className="mb-2 px-1.5 text-[11px] font-bold tracking-[0.14em] text-ink-2 uppercase">{tr("Entrenamiento", "Training")}</h2>
+          <TrainingSettingsSection />
+        </section>
 
         <Section title={tr("Recordatorios", "Reminders")}>
           <div className="space-y-3">

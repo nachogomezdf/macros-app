@@ -50,6 +50,13 @@
       "when": 1797010423659,
       "tag": "0006_progreso_medidas_fuerza_fotos",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "6",
+      "when": 1797018401529,
+      "tag": "0007_entrenamiento_plan_sesiones",
+      "breakpoints": true
     }
   ]
 }

@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { ChartPie, Plus, Scale, Settings, UtensilsCrossed } from "lucide-react";
+import { ChartPie, Dumbbell, Plus, Scale, Settings, UtensilsCrossed } from "lucide-react";
 import { Fragment, type ReactNode, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
 import { type AroundNavHandler, Link, Redirect, Route, Router, Switch, useLocation } from "wouter";
@@ -20,6 +20,7 @@ import { OnboardingScreen } from "./screens/OnboardingScreen";
 import { SettingsScreen } from "./screens/SettingsScreen";
 import { SummaryScreen } from "./screens/SummaryScreen";
 import { ProgressScreen } from "./screens/ProgressScreen";
+import { TrainingScreen, TrainingSessionScreen } from "./screens/TrainingScreen";
 import { setSessionFlag } from "./lib/sessionFlag";
 import { useDesktop } from "./lib/useDesktop";
 
@@ -104,6 +105,8 @@ const routes = (
     <Route path="/" component={MealsScreen} />
     <Route path="/resumen" component={SummaryScreen} />
     <Route path="/peso" component={ProgressScreen} />
+    <Route path="/entreno/sesion/:id" component={TrainingSessionScreen} />
+    <Route path="/entreno" component={TrainingScreen} />
     <Route path="/ajustes" component={SettingsScreen} />
     <Route>
       <Redirect to="/" />
@@ -111,7 +114,7 @@ const routes = (
   </Switch>
 );
 
-const TAB_ORDER = ["/", "/resumen", "/peso", "/ajustes"];
+const TAB_ORDER = ["/", "/resumen", "/entreno", "/peso", "/ajustes"];
 const tabIndex = (path: string) => {
   const clean = path.split("?")[0];
   const i = TAB_ORDER.findIndex((t) => (t === "/" ? clean === "/" : clean.startsWith(t)));
@@ -160,6 +163,7 @@ function TimezoneSync() {
 const TABS: { href: string; label: () => string; icon: ReactNode }[] = [
   { href: "/", label: () => tr("Comidas", "Meals"), icon: <UtensilsCrossed size={22} strokeWidth={2.2} /> },
   { href: "/resumen", label: () => tr("Resumen", "Summary"), icon: <ChartPie size={22} strokeWidth={2.2} /> },
+  { href: "/entreno", label: () => tr("Entreno", "Training"), icon: <Dumbbell size={22} strokeWidth={2.2} /> },
   { href: "/peso", label: () => tr("Progreso", "Progress"), icon: <Scale size={22} strokeWidth={2.2} /> },
   { href: "/ajustes", label: () => tr("Ajustes", "Settings"), icon: <Settings size={22} strokeWidth={2.2} /> },
 ];
@@ -170,6 +174,7 @@ function Sidebar() {
   const active = tabIndex(location);
   const { user } = useSession();
   const weight = location.startsWith("/peso");
+  const training = location.startsWith("/entreno");
   return (
     <aside className="vt-dock fixed inset-y-0 left-0 z-30 flex w-64 flex-col gap-6 border-r border-line px-4 py-6">
       <Link href="/" className="flex items-center gap-3 px-2">
@@ -184,7 +189,7 @@ function Sidebar() {
         className="press inline-flex h-12 items-center justify-center gap-2 rounded-2xl bg-primary px-4 font-semibold text-on-primary"
       >
         <Plus size={20} strokeWidth={2.6} />
-        {weight ? tr("Registrar", "Log") : tr("Agregar comida", "Add food")}
+        {training ? tr("Entrenar", "Train") : weight ? tr("Registrar", "Log") : tr("Agregar comida", "Add food")}
       </button>
       <nav aria-label={tr("Secciones", "Sections")}>
         <ul className="space-y-1">
@@ -213,7 +218,7 @@ function Sidebar() {
 }
 
 /**
- * Barra flotante: las cuatro secciones en una cápsula de vidrio, con un indicador
+ * Barra flotante: las cinco secciones en una cápsula de vidrio, con un indicador
  * que se desliza con resorte, y al lado el botón principal (+), al alcance del pulgar.
  */
 function Dock() {
@@ -228,9 +233,9 @@ function Dock() {
           <span
             aria-hidden
             className="tab-thumb absolute inset-y-1 left-1 rounded-full bg-accent-soft"
-            style={{ width: "calc((100% - 0.5rem) / 4)", translate: `${active * 100}% 0` }}
+            style={{ width: "calc((100% - 0.5rem) / 5)", translate: `${active * 100}% 0` }}
           />
-          <ul className="relative grid grid-cols-4">
+          <ul className="relative grid grid-cols-5">
             {TABS.map((tab, i) => {
               const on = i === active;
               return (
@@ -253,7 +258,7 @@ function Dock() {
         </nav>
         <button
           type="button"
-          aria-label={location.startsWith("/peso") ? tr("Registrar", "Log") : tr("Agregar comida", "Add food")}
+          aria-label={location.startsWith("/entreno") ? tr("Entrenar", "Train") : location.startsWith("/peso") ? tr("Registrar", "Log") : tr("Agregar comida", "Add food")}
           data-burst={burst ? "1" : undefined}
           onAnimationEnd={() => setBurst(false)}
           onClick={() => {

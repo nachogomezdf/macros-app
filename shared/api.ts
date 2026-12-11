@@ -7,6 +7,7 @@ import { type ISODate, isISODate, isValidTimeZone, parseTimeOfDay, type WeekStar
 import type { FoodSource } from "./food-draft";
 import { PHOTO_POSES, type PhotoPose } from "./photos";
 import { MEASURE_TYPES, type MeasureType } from "./progress";
+import { MUSCLE_GROUPS, type MuscleGroup } from "./training-plan";
 import { type FoodBasis, type Macros, type Meal, MEALS, type QuantityUnit } from "./nutrition";
 import type { WeighMode } from "./weight";
 
@@ -291,8 +292,87 @@ export const exercisePatchSchema = z
     name: z.string().trim().min(1).max(60),
     isKey: z.boolean(),
     sortOrder: z.number().int().min(0).max(1000),
+    muscleGroup: z.enum(MUSCLE_GROUPS).nullable(),
   })
   .partial();
+
+// ---------------------------------------------------------------------------
+// Entrenamiento
+// ---------------------------------------------------------------------------
+
+const dayNumber = z.number().int().min(1).max(30);
+
+export const trainingSettingsPatchSchema = z
+  .object({
+    /** Link de Google Drive o el ID del archivo; "" lo borra. */
+    driveLink: z.string().trim().max(500),
+    sheetName: z.string().trim().max(100).nullable(),
+    cycleOrder: z.array(dayNumber).max(10),
+    dumbbellIncrementKg: z.number().min(0.5).max(10),
+    barMaxKg: z.number().min(20).max(500),
+  })
+  .partial();
+
+export const planRefreshSchema = z.object({
+  /** Solo si pasaron más de 12 h desde el último chequeo. */
+  ifStale: z.boolean().default(false),
+});
+
+export const blockCreateSchema = z.object({
+  startDate: isoDate,
+  cycleOrder: z.array(dayNumber).max(10).optional(),
+  /** Fechas guía de cada sesión principal, en orden (si faltan, se calculan). */
+  plannedDates: z.array(isoDate).max(40).optional(),
+});
+
+export const sessionStartSchema = z.object({
+  kind: z.enum(["main", "extra", "free"]),
+  sessionId: z.string().max(64).optional(),
+  dayNumber: dayNumber.optional(),
+  date: isoDate,
+});
+
+export const sessionPatchSchema = z
+  .object({
+    note: z.string().trim().max(500).nullable(),
+    status: z.enum(["planned", "skipped"]),
+    plannedDate: isoDate.nullable(),
+    date: isoDate,
+  })
+  .partial();
+
+export const sessionFinishSchema = z.object({ date: isoDate.optional() });
+
+export const setPutSchema = z.object({
+  sessionId: z.string().min(1).max(64),
+  planExerciseKey: z.string().max(20).nullable(),
+  /** Sesión libre: el ejercicio por id o por nombre (se crea si no existe). */
+  exerciseId: z.string().max(64).optional(),
+  exerciseName: z.string().trim().min(1).max(60).optional(),
+  setIndex: z.number().int().min(0).max(50),
+  role: z.enum(["top", "backoff", "normal", "drop"]),
+  weightKg: z.number().min(0).max(700),
+  reps: z.number().int().min(0).max(300),
+  rir: z.number().int().min(0).max(10).nullable(),
+  note: z.string().trim().max(200).nullable().default(null),
+});
+
+/** Para el MCP: una serie dictada ("press banca 55 x 5 RIR 2"). */
+export const logSetSchema = z.object({
+  sessionId: z.string().max(64).optional(),
+  date: isoDate.optional(),
+  exercise: z.string().trim().min(1).max(60),
+  weightKg: z.number().min(0).max(700),
+  reps: z.number().int().min(0).max(300),
+  rir: z.number().int().min(0).max(10).nullable().default(null),
+  role: z.enum(["top", "backoff", "normal", "drop"]).optional(),
+});
+
+export const sessionNoteSchema = z.object({
+  sessionId: z.string().max(64).optional(),
+  date: isoDate.optional(),
+  note: z.string().trim().min(1).max(500),
+});
 
 /** Mejor serie del día de un ejercicio: si ya había una ese día, se reemplaza. */
 export const liftPutSchema = z.object({
@@ -452,6 +532,7 @@ export interface ExerciseDTO {
   name: string;
   isKey: boolean;
   sortOrder: number;
+  muscleGroup: MuscleGroup | null;
 }
 
 export interface LiftDTO {

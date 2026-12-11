@@ -137,3 +137,97 @@ describe("encabezado de contraseña de aplicación", () => {
     expect(appPasswordFromHeader(undefined)).toBeNull();
   });
 });
+
+describe("MCP: entrenamiento", () => {
+  const plan = {
+    sheetName: "DIC",
+    phase: "DEFINICIÓN",
+    title: "RUTINA",
+    notes: "SOBRECARGA PROGRESIVA: …",
+    legend: [],
+    warnings: [],
+    days: [
+      {
+        dayNumber: 2,
+        name: "PIERNA A",
+        subtitle: null,
+        isCardio: false,
+        optional: false,
+        exercises: [
+          {
+            key: "d2.1",
+            order: 1,
+            name: "Peso muerto rumano",
+            rawName: "Peso muerto rumano 70-65kg",
+            muscleGroup: "Isquios",
+            fontColor: null,
+            restSec: [120, 180],
+            optional: false,
+            note: null,
+            weightsKg: [70, 65],
+            supersetGroup: null,
+            isCardio: false,
+            targets: [1, 2, 3, 4].map((week) => ({
+              week,
+              groups: [
+                { role: "top", sets: 1, repsMin: 8, repsMax: 10, weightKg: 70 },
+                { role: "backoff", sets: 2, repsMin: 10, repsMax: 12, weightKg: 65 },
+              ],
+              dropSet: false,
+              rirMax: 3,
+              rirMin: 2,
+              intensityLabel: null,
+              durationMin: null,
+              repsNote: null,
+            })),
+          },
+        ],
+      },
+    ],
+  };
+  const session = { id: "s1", blockId: "b1", planVersionId: null, kind: "main", dayNumber: 2, week: 1, seq: 0, plannedDate: "2026-12-12", date: null, status: "planned", startedAt: null, finishedAt: null, note: null, sets: [] };
+  const state = {
+    today: "2026-12-12",
+    settings: {},
+    version: { id: "v1", importedAt: 0, source: "drive", sheetName: "DIC", driveFileId: "x", phase: "DEFINICIÓN", title: "RUTINA", notes: null, plan },
+    block: { id: "b1", planVersionId: "v1", startDate: "2026-12-12", plannedEndDate: "2027-01-06", status: "active", cycleOrder: [2] },
+    cycleOrder: [2],
+    sessions: [session],
+    next: { session, swappedWith: null, week: 1, pace: 0 },
+    week: 1,
+    blockComplete: false,
+    exerciseIds: { "d2.1": "e1" },
+    groups: { e1: "Isquios" },
+    overrides: [{ exerciseId: "e1", weightsKg: [72.5, 67.5], reason: "", sourceSessionId: null, createdAt: 0 }],
+    lastByExercise: { e1: { date: "2026-12-05", sets: [{ role: "top", weightKg: 70, reps: 10, rir: 2 }] } },
+    warnings: [],
+    volume: [],
+    proposal: null,
+    proposalText: null,
+    otherPlans: {},
+  };
+
+  it("lista las herramientas nuevas; solo log_set, log_session_note y refresh_plan escriben", () => {
+    const tools = listTools();
+    for (const n of ["get_plan", "get_next_session", "get_sessions", "get_block_progress"]) expect(tools.find((t) => t.name === n)?.annotations.readOnlyHint).toBe(true);
+    for (const n of ["log_set", "log_session_note", "refresh_plan"]) expect(tools.find((t) => t.name === n)?.annotations.readOnlyHint).toBe(false);
+  });
+
+  it("get_next_session: Pierna A, semana 1, con el peso sugerido precargado", async () => {
+    const r = (await callTool("get_next_session", {}, fakeApi({ "GET /training": state }).call)) as any;
+    const out = r.result.structuredContent;
+    expect(out).toMatchObject({ day: "DÍA 2: PIERNA A", week: 1, plannedDate: "2026-12-12", pace: "en fecha" });
+    expect(out.exercises[0].sets).toEqual([
+      { role: "top", weightKg: 72.5, reps: "8-10" },
+      { role: "backoff", weightKg: 67.5, reps: "10-12" },
+      { role: "backoff", weightKg: 67.5, reps: "10-12" },
+    ]);
+    expect(out.exercises[0].lastTime.sets[0].reps).toBe(10);
+  });
+
+  it("log_set manda la serie a la API", async () => {
+    const api = fakeApi({ "POST /training/log-set": { sessionId: "s1" } });
+    await callTool("log_set", { exercise: "rumano", weightKg: 70, reps: 9, rir: 2 }, api.call);
+    expect(api.calls).toEqual(['POST /training/log-set {"exercise":"rumano","weightKg":70,"reps":9,"rir":2}']);
+  });
+});
