@@ -12,7 +12,7 @@ import { appPasswordRoutes } from "./routes/app-passwords";
 import { authRoutes } from "./routes/auth";
 import { handleMcpBody } from "./mcp/server";
 import { foodRoutes } from "./routes/foods";
-import { exportRoutes, labelRoutes, offRoutes, pushRoutes } from "./routes/integrations";
+import { exportRoutes, labelRoutes, mealRoutes, offRoutes, pushRoutes } from "./routes/integrations";
 import { dayRoutes, entryRoutes } from "./routes/log";
 import { meRoutes } from "./routes/me";
 import { exerciseRoutes, liftRoutes, measurementRoutes, photoRoutes } from "./routes/progress";
@@ -45,6 +45,7 @@ const protectedPrefixes = [
   "/photos",
   "/training",
   "/label",
+  "/meal",
   "/off",
   "/push",
   "/export",
@@ -69,6 +70,7 @@ app.route("/lifts", liftRoutes);
 app.route("/photos", photoRoutes);
 app.route("/training", trainingRoutes);
 app.route("/label", labelRoutes);
+app.route("/meal", mealRoutes);
 app.route("/off", offRoutes);
 app.route("/push", pushRoutes);
 app.route("/export", exportRoutes);

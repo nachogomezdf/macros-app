@@ -2,7 +2,7 @@
 // cantidad usada), comidas guardadas, escanear código, foto de etiqueta, alimento
 // nuevo o carga rápida.
 
-import { Camera, Globe, LoaderCircle, Pencil, Plus, ScanBarcode, Star, Trash, Zap } from "lucide-react";
+import { Camera, Globe, LoaderCircle, Pencil, Plus, ScanBarcode, Sparkles, Star, Trash, Zap } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { flushSync } from "react-dom";
 import type { FoodDraft, FoodDTO, MealTemplateDTO } from "../../shared/api";
@@ -35,12 +35,14 @@ import { QuickSheet } from "./QuickSheet";
 import { ScannerSheet } from "./Scanner";
 import { searchName } from "../lib/dataNames";
 import { getLang, locale, mealLabel, tr } from "../lib/i18n";
-import { useLabelScanAvailable } from "../lib/aiKey";
+import { useLabelScanAvailable, useMealAiAvailable } from "../lib/aiKey";
+import { DescribeSheet } from "./DescribeSheet";
 
 type Sub =
   | { kind: "quantity"; food: FoodDTO }
   | { kind: "editor"; initial: FoodEditorInitial }
   | { kind: "quick" }
+  | { kind: "describe" }
   | { kind: "scanner" }
   | { kind: "lookup"; barcode: string }
   | { kind: "notFound"; barcode: string; error?: string }
@@ -87,6 +89,7 @@ export function AddFlow({
 }) {
   const toast = useToast();
   const labelScanEnabled = useLabelScanAvailable();
+  const describeEnabled = useMealAiAvailable();
   const foods = useFoods();
   const templates = useTemplates();
   const addEntry = useAddEntry();
@@ -277,7 +280,7 @@ export function AddFlow({
         <div className="space-y-4">
           <MealPicker value={meal} onChange={setMeal} />
 
-          <div className="grid grid-cols-4 gap-2">
+          <div className="grid grid-cols-5 gap-2">
             <ActionTile color="var(--protein)" icon={<ScanBarcode size={22} />} label={tr("Código", "Barcode")} onClick={() => setSub({ kind: "scanner" })} />
             <ActionTile
               color="var(--accent-text)"
@@ -293,10 +296,21 @@ export function AddFlow({
               onClick={() => setSub({ kind: "editor", initial: { draft: { ...emptyDraft(null), name: query.trim() } } })}
             />
             <ActionTile color="var(--fat)" icon={<Zap size={22} />} label={tr("Rápida", "Quick")} onClick={() => setSub({ kind: "quick" })} />
+            <ActionTile
+              color="var(--warning)"
+              icon={<Sparkles size={22} />}
+              label={tr("Describir", "Describe")}
+              disabled={!describeEnabled}
+              onClick={() => setSub({ kind: "describe" })}
+            />
           </div>
-          {!labelScanEnabled && (
+          {!labelScanEnabled && !describeEnabled ? (
+            <p className="text-xs text-ink-2">{tr("La IA está apagada (etiquetas y describir). Cargá tu API key en Ajustes para usarla.", "AI is off (labels and describe). Add your API key in Settings to use it.")}</p>
+          ) : !labelScanEnabled ? (
             <p className="text-xs text-ink-2">{tr("La lectura de etiquetas está apagada. Cargá tu API key en Ajustes para usarla.", "Label reading is off. Add your API key in Settings to use it.")}</p>
-          )}
+          ) : !describeEnabled ? (
+            <p className="text-xs text-ink-2">{tr("Describir comidas usa Claude. Cargá una API key de Claude en Ajustes para usarlo.", "Describing meals uses Claude. Add a Claude API key in Settings to use it.")}</p>
+          ) : null}
 
           <SearchField
             placeholder={tab === "foods" ? tr("Buscar alimento", "Search foods") : tr("Buscar comida guardada", "Search saved meals")}
@@ -446,6 +460,15 @@ export function AddFlow({
       />
 
       <QuickSheet open={sub?.kind === "quick"} onClose={closeSub} date={date} meal={meal} onAdded={({ kcal }) => bump(kcal)} />
+
+      <DescribeSheet
+        open={sub?.kind === "describe"}
+        onClose={closeSub}
+        date={date}
+        meal={meal}
+        foods={foods.data ?? []}
+        onBump={bump}
+      />
 
       <ScannerSheet open={sub?.kind === "scanner"} onClose={closeSub} onCode={handleCode} />
 

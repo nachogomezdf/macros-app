@@ -21,6 +21,7 @@ Corre entera en Cloudflare: Worker (API + archivos), base D1 (SQLite) y un cron 
 - **Base de alimentos**: al buscar aparecen ~320 alimentos genéricos (zanahoria, pollo, arroz…) con valores del USDA, que vienen con la app y andan sin conexión. Para productos con marca, un botón busca por nombre en Open Food Facts. Lo que elegís queda guardado como alimento tuyo.
 - **Código de barras**: cámara → Open Food Facts → si no está, foto de la etiqueta o a mano. Queda guardado con su código.
 - **Foto de la etiqueta**: la IA (Claude, en el servidor) lee kcal y macros; vos confirmás o corregís antes de guardar.
+- **Describir la comida**: escribís o dictás "100 g de avena, 1 manzana, 2 huevos" y Claude calcula kcal y macros de cada alimento. Revisás la lista (podés quitar ítems) y se carga toda junta a la comida elegida. Si nombrás un alimento que ya tenés guardado, usa tus valores. Comparte cupo con las lecturas de etiquetas y solo funciona con Claude (no con una key de OpenAI).
 - **Resumen**: anillo de kcal, barras de macros y cumplimiento de la semana.
 - **Peso**: modo libre o diario (con recordatorio y días que faltaste), media semanal contra la anterior, gráfico y estimación del mantenimiento real.
 - **Ajustes**: perfiles de objetivo por % o por gramos (Mantenimiento 2.500 y Definición 2.200 vienen cargados) e idioma (español o inglés, se guarda en la cuenta).
@@ -57,7 +58,7 @@ Chequeos: `npm run check` (tipos + tests) y `npm run build`.
 5. Cargá los secretos (te los pide por consola; no quedan en el código):
    ```bash
    npx wrangler secret put SIGNUP_CODE         # código para crear cuentas
-   npx wrangler secret put ANTHROPIC_API_KEY   # para leer etiquetas (opcional)
+   npx wrangler secret put ANTHROPIC_API_KEY   # para leer etiquetas y describir comidas (opcional)
    npx wrangler secret put VAPID_PRIVATE_KEY
    ```
 6. Publicá: `npm run deploy`. Te da una URL `https://macros-app.<tu-subdominio>.workers.dev`.
@@ -69,7 +70,7 @@ En iPhone las notificaciones solo funcionan con la app instalada; activalas desd
 
 ## Notas
 
-- **IA de etiquetas**: la API key vive solo en el Worker (`ANTHROPIC_API_KEY`); el teléfono nunca la ve. Usa el modelo `claude-sonnet-5-5` (cambiable con la var `ANTHROPIC_MODEL`) con *server-side fallbacks* activados: si ese modelo está saturado, la API responde con otro modelo de respaldo en vez de fallar. La foto se achica a ≤1.568 px antes de subirla. Con la key del servidor cada usuario tiene `AI_MONTHLY_FREE` lecturas por mes (15); los emails de `AI_UNLIMITED_EMAILS` no tienen tope mensual, y `AI_DAILY_LIMIT` (40) es un tope diario de seguridad. Cada usuario puede cargar en Ajustes su propia API key de Claude u OpenAI (modelo `OPENAI_MODEL`) para leer sin tope: se guarda solo en su dispositivo, viaja con cada lectura y el servidor no la almacena. Sin ninguna key, todo lo demás funciona y el botón de etiqueta aparece apagado.
+- **IA de etiquetas**: la API key vive solo en el Worker (`ANTHROPIC_API_KEY`); el teléfono nunca la ve. Usa el modelo `claude-sonnet-5-5` (cambiable con la var `ANTHROPIC_MODEL`) con *server-side fallbacks* activados: si ese modelo está saturado, la API responde con otro modelo de respaldo en vez de fallar. La foto se achica a ≤1.568 px antes de subirla. Con la key del servidor cada usuario tiene `AI_MONTHLY_FREE` lecturas por mes (15); los emails de `AI_UNLIMITED_EMAILS` no tienen tope mensual, y `AI_DAILY_LIMIT` (40) es un tope diario de seguridad. Cada usuario puede cargar en Ajustes su propia API key de Claude u OpenAI (modelo `OPENAI_MODEL`) para leer sin tope: se guarda solo en su dispositivo, viaja con cada lectura y el servidor no la almacena. Sin ninguna key, todo lo demás funciona y los botones de etiqueta y de describir aparecen apagados. "Describir" cuenta contra el mismo cupo y se usa con `POST /api/meal/describe`.
 - **Datos**: se sincronizan por la cuenta (D1). El teléfono guarda una copia para abrir rápido y mirar sin conexión; para cargar hace falta conexión. Ajustes → Exportar baja todo en JSON.
 - **Compra única (opcional)**: con un Payment Link de Stripe que redirija a `https://tu-app/?checkout={CHECKOUT_SESSION_ID}`, la pantalla de entrada ofrece comprar el acceso y, al volver, el Worker confirma el pago contra Stripe antes de dejar crear la cuenta (una cuenta por compra). Se configura con `STRIPE_PAYMENT_LINK_URL`, `STRIPE_PAYMENT_LINK_ID` y el secreto `STRIPE_SECRET_KEY`. Las cuentas compradas tienen `AI_MONTHLY_FREE` lecturas con IA por mes; las creadas con el código de alta, `AI_MONTHLY_FREE_UNPAID` (0). Sin esas variables, la compra queda apagada y solo se entra con el código.
 - **Varios usuarios**: el código ya separa todo por usuario; el alta está cerrada con `SIGNUP_CODE`.

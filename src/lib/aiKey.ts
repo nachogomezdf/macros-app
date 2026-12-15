@@ -60,3 +60,17 @@ export function useLabelScanAvailable(): boolean {
   const included = labelScanEnabled && (labelFree.limit == null || labelFree.limit > 0);
   return useOwnAiKey() != null || included;
 }
+
+/** La clave propia que sirve para describir comidas: solo Claude (con OpenAI se usa lo incluido, si hay). */
+export function claudeOwnKey(): OwnAiKey | null {
+  const key = getOwnAiKey();
+  return key?.provider === "anthropic" ? key : null;
+}
+
+/** Describir comidas anda con una key propia de Claude o con las lecturas incluidas de la cuenta. */
+export function useMealAiAvailable(): boolean {
+  const { labelScanEnabled, labelFree } = useSession();
+  const included = labelScanEnabled && (labelFree.limit == null || labelFree.limit > 0);
+  const own = useOwnAiKey();
+  return own?.provider === "anthropic" || included;
+}

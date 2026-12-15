@@ -1,15 +1,18 @@
 // Etiqueta con IA, Open Food Facts, notificaciones push y exportación de datos.
 
-import { and, eq } from "drizzle-orm";
+import { and, desc, eq, isNull } from "drizzle-orm";
 import { Hono } from "hono";
-import { barcodeSchema, labelScanSchema, offSearchSchema, type PushNoticeResponse, pushSubscribeSchema, pushUnsubscribeSchema } from "../../shared/api";
+import { barcodeSchema, labelScanSchema, mealDescribeSchema, offSearchSchema, type PushNoticeResponse, pushSubscribeSchema, pushUnsubscribeSchema } from "../../shared/api";
 import { draftFromLabel } from "../../shared/label";
+import { MEAL_SAVED_FOODS_MAX, type MealDescribeResponse, resolveMealItems } from "../../shared/meal-ai";
 import { schema } from "../db/client";
 import { sha256Hex } from "../lib/crypto";
 import { ApiError, badRequest } from "../lib/errors";
 import { validate } from "../lib/validate";
-import { dailyUsage, isPaidUser, isUnlimitedEmail, labelAccess, monthlyLimitFor, monthlyUsage, recordUsage } from "../lib/ai-quota";
-import { type LabelReader, readNutritionLabel } from "../services/label-ai";
+import { resolveAiReader } from "../lib/ai-access";
+import { readNutritionLabel } from "../services/label-ai";
+import { describeMeal } from "../services/meal-ai";
+import { toFood } from "../lib/mappers";
 import { lookupBarcode, searchProducts } from "../services/open-food-facts";
 import { requestLang } from "../lib/lang";
 import { vapidConfig } from "../services/push";
@@ -19,54 +22,7 @@ import { L } from "../../shared/i18n";
 
 export const labelRoutes = new Hono<AppEnv>().post("/scan", validate("json", labelScanSchema), async (c) => {
   const { image, mediaType, barcode, provider, apiKey } = c.req.valid("json");
-  const db = c.get("db");
-  const userId = c.get("userId");
-
-  let reader: LabelReader;
-  if (provider != null && apiKey != null) {
-    // Clave del usuario: sin cupo, y no se guarda ni se registra.
-    reader = { provider, apiKey, ownKey: true, model: provider === "openai" ? c.env.OPENAI_MODEL : c.env.ANTHROPIC_MODEL };
-  } else {
-    const [[user], paid, monthUsed, dayUsed] = await Promise.all([
-      db.select({ email: schema.users.email }).from(schema.users).where(eq(schema.users.id, userId)).limit(1),
-      isPaidUser(db, userId),
-      monthlyUsage(db, userId),
-      dailyUsage(db, userId),
-    ]);
-    const freeLimit = monthlyLimitFor(c.env, paid);
-    const dailyLimit = Number(c.env.AI_DAILY_LIMIT) || 40;
-    const access = labelAccess({
-      ownKey: false,
-      serverKey: Boolean(c.env.ANTHROPIC_API_KEY),
-      unlimited: isUnlimitedEmail(c.env.AI_UNLIMITED_EMAILS, user?.email ?? ""),
-      monthUsed,
-      dayUsed,
-      freeLimit,
-      dailyLimit,
-    });
-    if (access.via === "denied") {
-      if (access.reason === "disabled") {
-        throw new ApiError(503, "label_disabled", L("La lectura con IA incluida está apagada. Cargá tu propia API key en Ajustes.", "Included AI reading is off. Add your own API key in Settings."));
-      }
-      if (access.reason === "daily_limit") {
-        throw new ApiError(429, "label_daily_limit", L(`Llegaste al límite de ${dailyLimit} lecturas por día. Cargalo a mano.`, `You reached the limit of ${dailyLimit} reads per day. Enter it manually.`));
-      }
-      if (freeLimit === 0) {
-        throw new ApiError(429, "label_not_included", L("Tu cuenta no incluye lecturas con IA. Cargá tu propia API key en Ajustes, o cargalo a mano.", "Your account doesn't include AI reads. Add your own API key in Settings, or enter it manually."));
-      }
-      throw new ApiError(
-        429,
-        "label_free_limit",
-        L(
-          `Usaste las ${freeLimit} lecturas incluidas de este mes. Cargá tu propia API key en Ajustes para seguir, o cargalo a mano.`,
-          `You used this month's ${freeLimit} included reads. Add your own API key in Settings to keep going, or enter it manually.`,
-        ),
-      );
-    }
-    // Se cuenta el intento: cada llamada a la IA cuesta, salga bien o no.
-    await recordUsage(db, userId);
-    reader = { provider: "anthropic", apiKey: c.env.ANTHROPIC_API_KEY, ownKey: false, model: c.env.ANTHROPIC_MODEL };
-  }
+  const reader = await resolveAiReader(c, provider, apiKey);
 
   const extraction = await readNutritionLabel(reader, image, mediaType);
   if (!extraction.is_nutrition_label) {
@@ -80,6 +36,36 @@ export const labelRoutes = new Hono<AppEnv>().post("/scan", validate("json", lab
     );
   }
   return c.json({ draft: draftFromLabel(extraction, barcode ?? null), notes: extraction.notes });
+});
+
+/** Describir una comida con palabras ("100 g de avena, 1 manzana"): la IA calcula los items. */
+export const mealRoutes = new Hono<AppEnv>().post("/describe", validate("json", mealDescribeSchema), async (c) => {
+  const { text, provider, apiKey } = c.req.valid("json");
+  // Si la key propia no es de Claude no se gasta cupo ni se llama a nadie.
+  const reader = await resolveAiReader(c, provider, apiKey);
+  // Los alimentos más usados del usuario: si dice "avena" y tiene la suya guardada, se usan sus valores.
+  const rows = await c
+    .get("db")
+    .select()
+    .from(schema.foods)
+    .where(and(eq(schema.foods.userId, c.get("userId")), isNull(schema.foods.archivedAt)))
+    .orderBy(desc(schema.foods.favorite), desc(schema.foods.lastUsedAt))
+    .limit(MEAL_SAVED_FOODS_MAX);
+  const foods = rows.map(toFood);
+
+  const parsed = await describeMeal(reader, text, foods);
+  const result = resolveMealItems(parsed, foods);
+  if (!parsed.is_meal || result.items.length === 0) {
+    throw new ApiError(
+      422,
+      "not_a_meal",
+      L(
+        "No entendí qué comiste. Probá con algo como “100 g de avena, 1 manzana, 2 huevos”.",
+        "I couldn't tell what you ate. Try something like “100 g of oats, 1 apple, 2 eggs”.",
+      ),
+    );
+  }
+  return c.json<MealDescribeResponse>(result);
 });
 
 export const offRoutes = new Hono<AppEnv>()

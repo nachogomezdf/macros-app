@@ -409,6 +409,19 @@ export const labelScanSchema = z
     path: ["apiKey"],
   });
 
+/** Describir una comida con texto o voz; la IA calcula kcal y macros. */
+export const mealDescribeSchema = z
+  .object({
+    text: z.string().trim().min(2, "Escribí qué comiste").max(600, "Es muy largo: dividilo en dos comidas"),
+    // API key propia del usuario (opcional), igual que en la lectura de etiquetas.
+    provider: z.enum(AI_PROVIDERS).optional(),
+    apiKey: z.string().trim().min(20).max(400).optional(),
+  })
+  .refine((v) => (v.provider == null) === (v.apiKey == null), {
+    message: "Indicá el proveedor y la API key juntos",
+    path: ["apiKey"],
+  });
+
 export const pushSubscribeSchema = z.object({
   endpoint: z.url().max(1000),
   keys: z.object({ p256dh: z.string().max(200), auth: z.string().max(100) }).optional(),

@@ -15,6 +15,8 @@ const CUSTOM_EN: Record<string, string> = {
   "Hora inválida (HH:MM)": "Invalid time (HH:MM)",
   "Poné un nombre": "Enter a name",
   "Indicá qué es una porción (gramos o descripción)": "Say what a serving is (grams or description)",
+  "Escribí qué comiste": "Write what you ate",
+  "Es muy largo: dividilo en dos comidas": "That's too long: split it into two meals",
 };
 
 /** Validador de Hono que responde 400 con los errores por campo, en el idioma del pedido. */
